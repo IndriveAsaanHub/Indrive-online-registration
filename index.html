@@ -3,6 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- IAH_STATIC_IMPORTMAP_START -->
+    <script type="importmap">
+      {
+        "imports": {
+          "react": "https://esm.sh/react@19.3.1",
+          "react/jsx-runtime": "https://esm.sh/react@19.3.1/jsx-runtime",
+          "react-dom": "https://esm.sh/react-dom@19.3.1",
+          "react-dom/client": "https://esm.sh/react-dom@19.3.1/client",
+          "lucide-react": "https://esm.sh/lucide-react@0.546.0?external=react",
+          "motion/react": "https://esm.sh/motion@12.43.0/react?external=react,react-dom",
+          "firebase/app": "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js",
+          "firebase/auth": "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js",
+          "firebase/firestore": "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js"
+        }
+      }
+    </script>
+    <!-- IAH_STATIC_IMPORTMAP_END -->
     <title>inDrive AsaanHub (IAH) – Lahore Driver Offices &amp; Signup</title>
     <meta
       name="description"
@@ -311,7 +328,7 @@
             rootEl.innerHTML =
               '<div style="max-width:520px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;border:1px solid #d4d4d8;border-radius:16px;background:#fff;color:#141414;text-align:center;">' +
               '<h2 style="margin:0 0 8px;font-size:20px;">inDrive AsaanHub (IAH)</h2>' +
-              '<p style="margin:0;font-size:14px;line-height:1.6;color:#52525b;">Run <code>npm run build</code> and commit <code>assets/</code>, <code>gh-pages-boot.js</code>, and <code>.nojekyll</code> to deploy from root.</p>' +
+              '<p style="margin:0;font-size:14px;line-height:1.6;color:#52525b;">Ensure <code>gh-pages-app/</code>, <code>gh-pages-boot.js</code>, and <code>.nojekyll</code> are pushed to the <code>main</code> branch and GitHub Pages is set to <strong>Deploy from a branch &rarr; main &rarr; / (root)</strong>.</p>' +
               '</div>';
           }
         };

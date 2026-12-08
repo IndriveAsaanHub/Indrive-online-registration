@@ -9,7 +9,7 @@ function isTrustedScriptOrIframe(el: Element): boolean {
   const tag = el.tagName.toUpperCase();
   if (tag === 'SCRIPT') {
     const type = (el.getAttribute('type') || '').trim().toLowerCase();
-    if (type === 'application/ld+json') {
+    if (type === 'application/ld+json' || type === 'importmap') {
       return true;
     }
     const src = el.getAttribute('src') || '';
@@ -27,7 +27,8 @@ function isTrustedScriptOrIframe(el: Element): boolean {
       return (
         parsed.href.startsWith('https://apis.google.com/') ||
         parsed.href.startsWith('https://www.gstatic.com/') ||
-        parsed.href.startsWith('https://accounts.google.com/')
+        parsed.href.startsWith('https://accounts.google.com/') ||
+        parsed.href.startsWith('https://esm.sh/')
       );
     } catch {
       return false;
