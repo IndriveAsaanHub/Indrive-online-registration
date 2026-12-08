@@ -38,6 +38,12 @@ import type {
 
 export const OWNER_ADMIN_EMAIL = 'salaarmirza27@gmail.com';
 
+export function isStaticHosting(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('.github.io') || window.location.protocol === 'file:';
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',

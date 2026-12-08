@@ -27,31 +27,33 @@ export const TrustAndTrackerSection: React.FC<TrustAndTrackerSectionProps> = ({ 
     setResult(null);
     try {
       let resolved: TrackingLookupResult | null = null;
-      try {
-        const res = await fetch(`/api/indrive/track/${encodeURIComponent(clean)}`);
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('application/json')) {
-          if (res.ok) {
-            resolved = (await res.json()) as TrackingLookupResult;
-          } else {
-            resolved = {
-              found: false,
-              type: 'registration',
-              id: clean,
-              firstName: '',
-              vehicle: '',
-              city: '',
-              licenseType: '',
-              status: '',
-            };
+      const fb = await import('../firebase');
+      if (!fb.isStaticHosting()) {
+        try {
+          const res = await fetch(`/api/indrive/track/${encodeURIComponent(clean)}`);
+          const ct = res.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            if (res.ok) {
+              resolved = (await res.json()) as TrackingLookupResult;
+            } else {
+              resolved = {
+                found: false,
+                type: 'registration',
+                id: clean,
+                firstName: '',
+                vehicle: '',
+                city: '',
+                licenseType: '',
+                status: '',
+              };
+            }
           }
+        } catch {
+          // Fall through to Firestore check for public challenge IDs
         }
-      } catch {
-        // Fall through to Firestore check for public challenge IDs
       }
 
       if (!resolved && clean.startsWith('REF-')) {
-        const fb = await import('../firebase');
         const participant = await fb.fetchChallengeParticipantByIdFirestore(clean);
         if (participant) {
           resolved = {

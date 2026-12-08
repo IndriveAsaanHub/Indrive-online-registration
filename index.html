@@ -272,7 +272,7 @@
       }
     </script>
 
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Arabic:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -298,34 +298,24 @@
         </section>
       </main>
     </noscript>
-    <script type="module" src="/src/main.tsx"></script>
+    <!-- IAH_VITE_ENTRY -->
     <!-- IAH_STATIC_ROOT_FALLBACK_START -->
     <script>
       (function () {
         if (window.__IAH_VITE_DEV__ || window.__IAH_APP_MOUNTED__) return;
-        window.setTimeout(function () {
-          if (window.__IAH_VITE_DEV__ || window.__IAH_APP_MOUNTED__) return;
+        var s = document.createElement('script');
+        s.src = './gh-pages-boot.js';
+        s.onerror = function () {
           var rootEl = document.getElementById('root');
-          if (rootEl && rootEl.childElementCount > 0) return;
-          fetch('./docs/index.html', { method: 'HEAD' })
-            .then(function (res) {
-              if (res.ok) {
-                var base = window.location.pathname.endsWith('/')
-                  ? window.location.pathname
-                  : window.location.pathname.replace(/\/[^/]*$/, '/');
-                window.location.replace(
-                  base + 'docs/' + window.location.search + window.location.hash
-                );
-              } else if (rootEl) {
-                rootEl.innerHTML =
-                  '<div style="max-width:520px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;border:1px solid #d4d4d8;border-radius:16px;background:#fff;color:#141414;text-align:center;">' +
-                  '<h2 style="margin:0 0 8px;font-size:20px;">inDrive AsaanHub (IAH)</h2>' +
-                  '<p style="margin:0;font-size:14px;line-height:1.6;color:#52525b;">Static build files in <code>/docs</code> were not found on this branch. Run <code>npm run build</code> and commit the <code>docs/</code> folder, then set GitHub Pages to <strong>Deploy from a branch &rarr; /docs</strong>.</p>' +
-                  '</div>';
-              }
-            })
-            .catch(function () {});
-        }, 120);
+          if (rootEl && rootEl.childElementCount === 0) {
+            rootEl.innerHTML =
+              '<div style="max-width:520px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;border:1px solid #d4d4d8;border-radius:16px;background:#fff;color:#141414;text-align:center;">' +
+              '<h2 style="margin:0 0 8px;font-size:20px;">inDrive AsaanHub (IAH)</h2>' +
+              '<p style="margin:0;font-size:14px;line-height:1.6;color:#52525b;">Run <code>npm run build</code> and commit <code>assets/</code>, <code>gh-pages-boot.js</code>, and <code>.nojekyll</code> to deploy from root.</p>' +
+              '</div>';
+          }
+        };
+        document.head.appendChild(s);
       })();
     </script>
     <!-- IAH_STATIC_ROOT_FALLBACK_END -->

@@ -39,19 +39,55 @@ export const WhatsAppSupportBubble: React.FC<WhatsAppSupportBubbleProps> = ({
     setTrackResult(null);
     setTrackNotFound(false);
     try {
-      const res = await fetch(`/api/indrive/track/${encodeURIComponent(clean)}`);
-      if (!res.ok) {
-        setTrackNotFound(true);
-        showToast({ type: 'error', title: t.trust.trackerNotFound });
-        return;
+      let resolved: TrackingLookupResult | null = null;
+      const fb = await import('../firebase');
+      if (!fb.isStaticHosting()) {
+        try {
+          const res = await fetch(`/api/indrive/track/${encodeURIComponent(clean)}`);
+          const ct = res.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            if (res.ok) {
+              resolved = (await res.json()) as TrackingLookupResult;
+            } else {
+              resolved = {
+                found: false,
+                type: 'registration',
+                id: clean,
+                firstName: '',
+                vehicle: '',
+                city: '',
+                licenseType: '',
+                status: '',
+              };
+            }
+          }
+        } catch {
+          // Fall through to Firestore lookup
+        }
       }
-      const data = (await res.json()) as TrackingLookupResult;
-      if (data.found) {
-        setTrackResult(data);
+
+      if (!resolved && clean.startsWith('REF-')) {
+        const participant = await fb.fetchChallengeParticipantByIdFirestore(clean);
+        if (participant) {
+          resolved = {
+            found: true,
+            type: 'refresh',
+            id: participant.id,
+            firstName: participant.firstName,
+            vehicle: participant.vehicle,
+            city: 'Lahore',
+            licenseType: `${participant.ridesCompleted}/${participant.targetRides} Rides`,
+            status: participant.status,
+          };
+        }
+      }
+
+      if (resolved && resolved.found) {
+        setTrackResult(resolved);
         showToast({
           type: 'success',
-          title: `${data.firstName} · ${data.status}`,
-          trackingId: data.id,
+          title: `${resolved.firstName} · ${resolved.status}`,
+          trackingId: resolved.id,
         });
       } else {
         setTrackNotFound(true);

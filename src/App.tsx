@@ -82,6 +82,11 @@ export default function App() {
 
   const fetchOverview = useCallback(async () => {
     try {
+      const fb = await import('./firebase');
+      if (fb.isStaticHosting()) {
+        await loadPublicFromFirestore();
+        return;
+      }
       const res = await fetch('/api/indrive/overview');
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || !ct.includes('application/json')) {
@@ -106,6 +111,11 @@ export default function App() {
 
   const refreshAllFromApi = useCallback(async () => {
     try {
+      const fb = await import('./firebase');
+      if (fb.isStaticHosting()) {
+        await loadPublicFromFirestore();
+        return;
+      }
       const res = await fetch('/api/indrive/overview');
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || !ct.includes('application/json')) {

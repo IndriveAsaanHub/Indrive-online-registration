@@ -29,6 +29,7 @@ import {
   getCachedSheetsAccessToken,
   googleSignInForSheets,
   initGoogleAuth,
+  isStaticHosting,
   markRegistrationsSyncedFirestore,
   savePortalAdminMeta,
   savePortalPublicConfig,
@@ -269,6 +270,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   useEffect(() => {
     if (!open || token) return;
+    if (isStaticHosting()) {
+      setBackendAvailable(false);
+      setStarterAllowed(false);
+      return;
+    }
     let cancelled = false;
     fetch('/api/admin/status')
       .then(async (r) => {

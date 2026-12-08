@@ -44,35 +44,37 @@ export const RefreshChallengeSection: React.FC<RefreshChallengeSectionProps> = (
     try {
       let trackingId = '';
       let participantPublic: PublicChallengeParticipant | null = null;
-      try {
-        const res = await fetch('/api/indrive/refresh-apply', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name,
-            phone,
-            vehicle,
-            weeklyRides: Number(weeklyRides || 0),
-          }),
-        });
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('application/json')) {
-          const data = await res.json();
-          if (!res.ok) {
-            const msg = data.error || t.errors.submitFailed;
-            setError(msg);
-            showToast({ type: 'error', title: t.errors.submitFailed, message: msg });
-            return;
+      const fb = await import('../firebase');
+      if (!fb.isStaticHosting()) {
+        try {
+          const res = await fetch('/api/indrive/refresh-apply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name,
+              phone,
+              vehicle,
+              weeklyRides: Number(weeklyRides || 0),
+            }),
+          });
+          const ct = res.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            const data = await res.json();
+            if (!res.ok) {
+              const msg = data.error || t.errors.submitFailed;
+              setError(msg);
+              showToast({ type: 'error', title: t.errors.submitFailed, message: msg });
+              return;
+            }
+            trackingId = String(data.trackingId || '');
+            participantPublic = data.participantPublic || null;
           }
-          trackingId = String(data.trackingId || '');
-          participantPublic = data.participantPublic || null;
+        } catch {
+          // Fall through to Firestore
         }
-      } catch {
-        // Fall through to Firestore
       }
 
       if (!trackingId) {
-        const fb = await import('../firebase');
         trackingId = fb.generateTrackingId('REF');
         participantPublic = await fb.createChallengeParticipantFirestore({
           id: trackingId,

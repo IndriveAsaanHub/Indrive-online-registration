@@ -82,39 +82,41 @@ export const HubCardsSection: React.FC<HubCardsSectionProps> = ({
     setRegSubmitting(true);
     try {
       let trackingId = '';
-      try {
-        const res = await fetch('/api/indrive/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fullName,
-            whatsapp,
-            vehicle,
-            licenseType: resolvedLicense,
-            city,
-            notes,
-            cnicAttached: cnicFile,
-            vehicleDocsAttached: vehicleDocsFile,
-            licenseAttached: resolvedLicenseFile,
-          }),
-        });
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('application/json')) {
-          const data = await res.json();
-          if (!res.ok) {
-            const msg = data.error || t.errors.submitFailed;
-            setRegError(msg);
-            showToast({ type: 'error', title: t.errors.submitFailed, message: msg });
-            return;
+      const fb = await import('../firebase');
+      if (!fb.isStaticHosting()) {
+        try {
+          const res = await fetch('/api/indrive/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fullName,
+              whatsapp,
+              vehicle,
+              licenseType: resolvedLicense,
+              city,
+              notes,
+              cnicAttached: cnicFile,
+              vehicleDocsAttached: vehicleDocsFile,
+              licenseAttached: resolvedLicenseFile,
+            }),
+          });
+          const ct = res.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            const data = await res.json();
+            if (!res.ok) {
+              const msg = data.error || t.errors.submitFailed;
+              setRegError(msg);
+              showToast({ type: 'error', title: t.errors.submitFailed, message: msg });
+              return;
+            }
+            trackingId = String(data.trackingId || '');
           }
-          trackingId = String(data.trackingId || '');
+        } catch {
+          // Fall through to Firestore
         }
-      } catch {
-        // Fall through to Firestore
       }
 
       if (!trackingId) {
-        const fb = await import('../firebase');
         trackingId = fb.generateTrackingId('REG');
         await fb.createRegistrationFirestore({
           id: trackingId,
@@ -156,34 +158,36 @@ export const HubCardsSection: React.FC<HubCardsSectionProps> = ({
     setUnblockSubmitting(true);
     try {
       let trackingId = '';
-      try {
-        const res = await fetch('/api/indrive/unblock', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: unblockName,
-            phone: unblockPhone,
-            reason: blockReason,
-            details: unblockDetails,
-          }),
-        });
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('application/json')) {
-          const data = await res.json();
-          if (!res.ok) {
-            const msg = data.error || t.errors.submitFailed;
-            setUnblockError(msg);
-            showToast({ type: 'error', title: t.errors.submitFailed, message: msg });
-            return;
+      const fb = await import('../firebase');
+      if (!fb.isStaticHosting()) {
+        try {
+          const res = await fetch('/api/indrive/unblock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: unblockName,
+              phone: unblockPhone,
+              reason: blockReason,
+              details: unblockDetails,
+            }),
+          });
+          const ct = res.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            const data = await res.json();
+            if (!res.ok) {
+              const msg = data.error || t.errors.submitFailed;
+              setUnblockError(msg);
+              showToast({ type: 'error', title: t.errors.submitFailed, message: msg });
+              return;
+            }
+            trackingId = String(data.trackingId || '');
           }
-          trackingId = String(data.trackingId || '');
+        } catch {
+          // Fall through to Firestore
         }
-      } catch {
-        // Fall through to Firestore
       }
 
       if (!trackingId) {
-        const fb = await import('../firebase');
         trackingId = fb.generateTrackingId('UNB');
         await fb.createUnblockRequestFirestore({
           id: trackingId,
@@ -220,34 +224,36 @@ export const HubCardsSection: React.FC<HubCardsSectionProps> = ({
     setTopupSubmitting(true);
     try {
       let trackingId = '';
-      try {
-        const res = await fetch('/api/indrive/topup-resolve', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: topupName,
-            phone: topupPhone,
-            office: topupOffice,
-            issue: topupIssue,
-          }),
-        });
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('application/json')) {
-          const data = await res.json();
-          if (!res.ok) {
-            const msg = data.error || t.errors.submitFailed;
-            setTopupError(msg);
-            showToast({ type: 'error', title: t.errors.submitFailed, message: msg });
-            return;
+      const fb = await import('../firebase');
+      if (!fb.isStaticHosting()) {
+        try {
+          const res = await fetch('/api/indrive/topup-resolve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: topupName,
+              phone: topupPhone,
+              office: topupOffice,
+              issue: topupIssue,
+            }),
+          });
+          const ct = res.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            const data = await res.json();
+            if (!res.ok) {
+              const msg = data.error || t.errors.submitFailed;
+              setTopupError(msg);
+              showToast({ type: 'error', title: t.errors.submitFailed, message: msg });
+              return;
+            }
+            trackingId = String(data.trackingId || '');
           }
-          trackingId = String(data.trackingId || '');
+        } catch {
+          // Fall through to Firestore
         }
-      } catch {
-        // Fall through to Firestore
       }
 
       if (!trackingId) {
-        const fb = await import('../firebase');
         trackingId = fb.generateTrackingId('TOP');
         await fb.createTopupRequestFirestore({
           id: trackingId,
