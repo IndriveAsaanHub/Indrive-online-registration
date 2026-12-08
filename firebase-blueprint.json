@@ -1,0 +1,238 @@
+{
+  "entities": {
+    "TopDriver": {
+      "title": "TopDriver",
+      "description": "Public non-PII leaderboard entry for top-performing inDrive AsaanHub driver partners.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Driver display name"
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Operating city (e.g. Lahore)"
+        },
+        "vehicle": {
+          "type": "string",
+          "enum": ["Bike", "Rickshaw", "Car"],
+          "description": "Vehicle category"
+        },
+        "ridesCompleted": {
+          "type": "integer",
+          "description": "Total completed rides"
+        },
+        "rating": {
+          "type": "number",
+          "description": "Driver rating out of 5.0"
+        },
+        "level": {
+          "type": "string",
+          "enum": ["Legend", "Platinum", "Gold", "Silver", "Bronze"],
+          "description": "Leaderboard tier"
+        },
+        "rank": {
+          "type": "integer",
+          "description": "Rank position 1..10"
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Relative avatar asset path"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": [
+        "name",
+        "city",
+        "vehicle",
+        "ridesCompleted",
+        "rating",
+        "level",
+        "rank"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator directory record for Firestore write access.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "staff"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "PortalPublicConfig": {
+      "title": "PortalPublicConfig",
+      "description": "Public portal settings including WhatsApp support number and live activity popup config.",
+      "type": "object",
+      "properties": {
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20
+        },
+        "activityPopups": {
+          "type": "object",
+          "description": "Randomized side popup configuration"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["whatsappNumber", "activityPopups", "updatedAt"]
+    },
+    "PortalAdminMeta": {
+      "title": "PortalAdminMeta",
+      "description": "Admin-only portal metadata such as linked Google Spreadsheet ID and webhook URL.",
+      "type": "object",
+      "properties": {
+        "spreadsheetId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "formWebhookUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["spreadsheetId", "updatedAt"]
+    },
+    "ChallengeParticipant": {
+      "title": "ChallengeParticipant",
+      "description": "Public non-PII 2-week 100-rides challenge progress record.",
+      "type": "object",
+      "properties": {
+        "firstName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "vehicle": {
+          "type": "string",
+          "enum": ["Bike", "Rickshaw", "Car"]
+        },
+        "ridesCompleted": {
+          "type": "integer"
+        },
+        "targetRides": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Gift Unlocked", "ID Promoted"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["firstName", "vehicle", "ridesCompleted", "targetRides", "status", "updatedAt"]
+    },
+    "DriverRegistration": {
+      "title": "DriverRegistration",
+      "description": "Private driver onboarding application readable only by verified administrators.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "vehicle": { "type": "string", "enum": ["Bike", "Rickshaw", "Car"] },
+        "licenseType": { "type": "string", "enum": ["Permanent", "Learner", "Not Required"] },
+        "city": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "cnicAttached": { "type": "string", "maxLength": 120 },
+        "vehicleDocsAttached": { "type": "string", "maxLength": 120 },
+        "licenseAttached": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "maxLength": 40 },
+        "sheetSynced": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "whatsapp", "vehicle", "licenseType", "city", "status", "sheetSynced", "createdAt"]
+    },
+    "UnblockRequest": {
+      "title": "UnblockRequest",
+      "description": "Private blocked driver ID appeal ticket readable only by verified administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "details": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "reason", "status", "createdAt"]
+    },
+    "TopupRequest": {
+      "title": "TopupRequest",
+      "description": "Private driver top-up office appointment ticket readable only by verified administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "office": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "issue": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "office", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/top_drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/TopDriver" },
+      "description": "Public Top 10 Drivers leaderboard synced in real time."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Verified admin records controlling leaderboard and portal mutations."
+    },
+    "/portal_config/public": {
+      "schema": { "$ref": "#/entities/PortalPublicConfig" },
+      "description": "Public WhatsApp support number and live popup config."
+    },
+    "/portal_config/admin_meta": {
+      "schema": { "$ref": "#/entities/PortalAdminMeta" },
+      "description": "Admin-only Sheets ID and webhook URL metadata."
+    },
+    "/challenge_participants/{participantId}": {
+      "schema": { "$ref": "#/entities/ChallengeParticipant" },
+      "description": "Public 100-rides challenge feed."
+    },
+    "/registrations/{regId}": {
+      "schema": { "$ref": "#/entities/DriverRegistration" },
+      "description": "Private driver onboarding registrations (admin read/write, validated create)."
+    },
+    "/unblock_requests/{ticketId}": {
+      "schema": { "$ref": "#/entities/UnblockRequest" },
+      "description": "Private blocked ID appeal tickets (admin read/write, validated create)."
+    },
+    "/topup_requests/{ticketId}": {
+      "schema": { "$ref": "#/entities/TopupRequest" },
+      "description": "Private top-up appointment tickets (admin read/write, validated create)."
+    }
+  }
+}

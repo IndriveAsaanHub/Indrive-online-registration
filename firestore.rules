@@ -1,0 +1,227 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'salaarmirza27@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwnerAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTopDriver(data) {
+      return data.keys().hasAll(['name', 'city', 'vehicle', 'ridesCompleted', 'rating', 'level', 'rank']) &&
+        data.keys().hasOnly(['name', 'city', 'vehicle', 'ridesCompleted', 'rating', 'level', 'rank', 'avatarUrl', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 40 &&
+        data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
+        data.ridesCompleted is int && data.ridesCompleted >= 0 && data.ridesCompleted <= 100000 &&
+        (data.rating is float || data.rating is int) && data.rating >= 1 && data.rating <= 5 &&
+        data.level in ['Legend', 'Platinum', 'Gold', 'Silver', 'Bronze'] &&
+        data.rank is int && data.rank >= 1 && data.rank <= 100 &&
+        (!data.keys().hasAny(['avatarUrl']) || (data.avatarUrl is string && data.avatarUrl.size() <= 300)) &&
+        (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp);
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.role in ['super_admin', 'staff'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPopupConfig(popups) {
+      return popups is map &&
+        popups.keys().hasAll(['enabled', 'intervalSeconds', 'durationSeconds', 'enabledTypes', 'customNames', 'customCities']) &&
+        popups.keys().hasOnly(['enabled', 'intervalSeconds', 'durationSeconds', 'enabledTypes', 'customNames', 'customCities']) &&
+        popups.enabled is bool &&
+        popups.intervalSeconds is int && popups.intervalSeconds >= 4 && popups.intervalSeconds <= 120 &&
+        popups.durationSeconds is int && popups.durationSeconds >= 3 && popups.durationSeconds <= 20 &&
+        popups.enabledTypes is list && popups.enabledTypes.size() <= 5 &&
+        (popups.enabledTypes.size() == 0 || popups.enabledTypes[0] is string) &&
+        popups.customNames is list && popups.customNames.size() >= 1 && popups.customNames.size() <= 50 &&
+        popups.customNames[0] is string &&
+        popups.customCities is list && popups.customCities.size() >= 1 && popups.customCities.size() <= 50 &&
+        popups.customCities[0] is string;
+    }
+
+    function isValidPublicConfig(data) {
+      return data.keys().hasAll(['whatsappNumber', 'activityPopups', 'updatedAt']) &&
+        data.keys().hasOnly(['whatsappNumber', 'activityPopups', 'updatedAt']) &&
+        data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 &&
+        isValidPopupConfig(data.activityPopups) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMeta(data) {
+      return data.keys().hasAll(['spreadsheetId', 'updatedAt']) &&
+        data.keys().hasOnly(['spreadsheetId', 'formWebhookUrl', 'updatedAt']) &&
+        data.spreadsheetId is string && data.spreadsheetId.size() <= 120 &&
+        (!data.keys().hasAny(['formWebhookUrl']) || (data.formWebhookUrl is string && data.formWebhookUrl.size() <= 300)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChallengeParticipant(data) {
+      return data.keys().hasAll(['firstName', 'vehicle', 'ridesCompleted', 'targetRides', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['firstName', 'vehicle', 'ridesCompleted', 'targetRides', 'status', 'updatedAt']) &&
+        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 40 &&
+        data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
+        data.ridesCompleted is int && data.ridesCompleted >= 0 && data.ridesCompleted <= 500 &&
+        data.targetRides is int && data.targetRides == 100 &&
+        data.status in ['Active', 'Gift Unlocked', 'ID Promoted'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll(['fullName', 'whatsapp', 'vehicle', 'licenseType', 'city', 'status', 'sheetSynced', 'createdAt']) &&
+        data.keys().hasOnly(['fullName', 'whatsapp', 'vehicle', 'licenseType', 'city', 'notes', 'cnicAttached', 'vehicleDocsAttached', 'licenseAttached', 'status', 'sheetSynced', 'createdAt']) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.whatsapp is string && data.whatsapp.size() >= 7 && data.whatsapp.size() <= 24 &&
+        data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
+        data.licenseType in ['Permanent', 'Learner', 'Not Required'] &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 40 &&
+        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300)) &&
+        (!data.keys().hasAny(['cnicAttached']) || (data.cnicAttached is string && data.cnicAttached.size() <= 120)) &&
+        (!data.keys().hasAny(['vehicleDocsAttached']) || (data.vehicleDocsAttached is string && data.vehicleDocsAttached.size() <= 120)) &&
+        (!data.keys().hasAny(['licenseAttached']) || (data.licenseAttached is string && data.licenseAttached.size() <= 120)) &&
+        data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
+        data.sheetSynced is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUnblockTicket(data) {
+      return data.keys().hasAll(['name', 'phone', 'reason', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'phone', 'reason', 'details', 'status', 'createdAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 60 &&
+        (!data.keys().hasAny(['details']) || (data.details is string && data.details.size() <= 400)) &&
+        data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTopupTicket(data) {
+      return data.keys().hasAll(['name', 'phone', 'office', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'phone', 'office', 'issue', 'status', 'createdAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 &&
+        data.office is string && data.office.size() >= 2 && data.office.size() <= 120 &&
+        (!data.keys().hasAny(['issue']) || (data.issue is string && data.issue.size() <= 400)) &&
+        data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    // Public non-PII leaderboard collection
+    match /top_drivers/{driverId} {
+      allow get: if isValidId(driverId);
+      allow list: if resource.data.rank is int && resource.data.rank >= 1 && resource.data.rank <= 100;
+      allow create: if isAdmin() && isValidId(driverId) && isValidTopDriver(incoming()) &&
+        (!incoming().keys().hasAny(['updatedAt']) || incoming().updatedAt == request.time);
+      allow update: if isAdmin() && isValidId(driverId) && isValidTopDriver(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'vehicle', 'ridesCompleted', 'rating', 'level', 'rank', 'avatarUrl', 'updatedAt']) &&
+        (!incoming().keys().hasAny(['updatedAt']) || incoming().updatedAt == request.time);
+      allow delete: if isAdmin() && isValidId(driverId);
+    }
+
+    // Portal configuration (public vs admin metadata)
+    match /portal_config/{docId} {
+      allow get: if (docId == 'public') || (docId == 'admin_meta' && isAdmin());
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(docId) && (
+        (docId == 'public' && isValidPublicConfig(incoming()) && incoming().updatedAt == request.time) ||
+        (docId == 'admin_meta' && isValidAdminMeta(incoming()) && incoming().updatedAt == request.time)
+      );
+      allow delete: if false;
+    }
+
+    // Public non-PII 100-rides challenge feed
+    match /challenge_participants/{participantId} {
+      allow get: if isValidId(participantId);
+      allow list: if resource.data.targetRides == 100;
+      allow create: if isValidId(participantId) && isValidChallengeParticipant(incoming()) &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (incoming().ridesCompleted <= 60 && incoming().status == 'Active'));
+      allow update: if isAdmin() && isValidId(participantId) && isValidChallengeParticipant(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'vehicle', 'ridesCompleted', 'targetRides', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(participantId);
+    }
+
+    // Private PII collections: validated create, admin-only read/update/delete
+    match /registrations/{regId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(regId) && isValidRegistration(incoming()) &&
+        incoming().status == 'Pending Verification' &&
+        incoming().sheetSynced == false &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(regId) && isValidRegistration(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sheetSynced']);
+      allow delete: if isAdmin() && isValidId(regId);
+    }
+
+    match /unblock_requests/{ticketId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(ticketId) && isValidUnblockTicket(incoming()) &&
+        incoming().status == 'Submitted for Review' &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(ticketId) && isValidUnblockTicket(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    match /topup_requests/{ticketId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(ticketId) && isValidTopupTicket(incoming()) &&
+        incoming().status == 'Office Visit Scheduled' &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(ticketId) && isValidTopupTicket(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Trusted admin records (strictly owner or super_admin read, owner write only)
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && (request.auth.uid == userId || isAdmin()) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwnerAdmin() &&
+        isValidId(userId) && isValidAdminUser(incoming()) && incoming().createdAt == request.time;
+      allow update: if isOwnerAdmin() &&
+        isValidId(userId) && isValidAdminUser(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isOwnerAdmin() && isValidId(userId);
+    }
+  }
+}

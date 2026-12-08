@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", "Noto Sans Arabic", system-ui, sans-serif;
+  --font-sans: "DM Sans", "Noto Sans Arabic", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-urdu: "Noto Sans Arabic", "DM Sans", system-ui, sans-serif;
+  --color-lime-brand: #C0F11C;
+  --color-lime-hover: #aee008;
+  --color-obsidian: #141414;
+}
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+    touch-action: manipulation;
+    scroll-behavior: smooth;
+    color: #141414;
+    background: linear-gradient(155deg, #fafcf6 0%, #f1f5ec 52%, #edf3e5 100%);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  [dir="rtl"] body,
+  [dir="rtl"] h1,
+  [dir="rtl"] h2,
+  [dir="rtl"] h3,
+  [dir="rtl"] p,
+  [dir="rtl"] button,
+  [dir="rtl"] input,
+  [dir="rtl"] select,
+  [dir="rtl"] textarea {
+    font-family: var(--font-urdu);
+  }
+
+  [dir="rtl"] .font-mono,
+  .font-mono {
+    font-family: var(--font-mono) !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(20, 20, 20, 0.08);
+  box-shadow: 0 16px 36px -22px rgba(20, 20, 20, 0.14);
+}
+
+.dark .glass-card {
+  background: rgba(24, 24, 24, 0.9);
+  border: 1px solid rgba(192, 241, 28, 0.22);
+  box-shadow: 0 16px 36px -22px rgba(0, 0, 0, 0.65);
+  color: #f3f4f6;
+}
+
+.glass-lime {
+  background: linear-gradient(135deg, rgba(192, 241, 28, 0.24) 0%, rgba(255, 255, 255, 0.88) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(192, 241, 28, 0.5);
+}
+
+.dark .glass-lime {
+  background: linear-gradient(135deg, rgba(192, 241, 28, 0.16) 0%, rgba(22, 22, 22, 0.94) 100%);
+  border: 1px solid rgba(192, 241, 28, 0.42);
+  color: #f3f4f6;
+}
+
+.glass-nav {
+  background: rgba(250, 252, 246, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(20, 20, 20, 0.08);
+}
+
+.dark .glass-nav {
+  background: rgba(18, 18, 18, 0.9);
+  border-bottom: 1px solid rgba(192, 241, 28, 0.2);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.dark body {
+  color: #f3f4f6;
+  background: linear-gradient(155deg, #0d0d0d 0%, #141414 52%, #191d12 100%);
+}
+
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #1f1f1f !important;
+  color: #ffffff !important;
+  border-color: rgba(192, 241, 28, 0.28) !important;
+}
+
+.dark select option {
+  background-color: #1f1f1f;
+  color: #ffffff;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: rgba(243, 244, 246, 0.5) !important;
+}

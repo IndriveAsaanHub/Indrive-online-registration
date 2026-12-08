@@ -1,0 +1,8 @@
+{
+  "name": "inDrive AsaanHub (IAH)",
+  "description": "Official-style Pakistani inDrive Driver Partner Registration, ID Support, 100-Rides Refresh Challenge & Fleet Growth Portal (Lahore).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

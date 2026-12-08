@@ -1,0 +1,780 @@
+import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  onAuthStateChanged,
+  User,
+  type Auth,
+} from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  getDocs,
+  getDocFromServer,
+  collection,
+  onSnapshot,
+  query,
+  orderBy,
+  where,
+  limit,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp,
+  type Firestore,
+  type Timestamp,
+} from 'firebase/firestore';
+import firebaseConfig from '../firebase-applet-config.json';
+import type {
+  ActivityPopupSettings,
+  ChallengeStatus,
+  LicenseType,
+  PublicChallengeParticipant,
+  TopDriverItem,
+  VehicleType,
+} from './types';
+
+export const OWNER_ADMIN_EMAIL = 'salaarmirza27@gmail.com';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+let app: FirebaseApp | null = null;
+let dbInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
+
+try {
+  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  const databaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+  dbInstance = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+  authInstance = getAuth(app);
+} catch {
+  app = null;
+  dbInstance = null;
+  authInstance = null;
+}
+
+export const db = dbInstance as Firestore;
+export const auth = authInstance as Auth;
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: authInstance?.currentUser?.uid,
+      email: authInstance?.currentUser?.email,
+      emailVerified: authInstance?.currentUser?.emailVerified,
+      isAnonymous: authInstance?.currentUser?.isAnonymous,
+      tenantId: authInstance?.currentUser?.tenantId,
+      providerInfo:
+        authInstance?.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export async function testFirestoreConnection(): Promise<boolean> {
+  if (!dbInstance) return false;
+  try {
+    await getDocFromServer(doc(dbInstance, 'portal_config', 'public'));
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      return false;
+    }
+    return true;
+  }
+}
+
+const adminGoogleProvider = new GoogleAuthProvider();
+adminGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+
+const sheetsProvider = new GoogleAuthProvider();
+sheetsProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
+
+let isSigningIn = false;
+let cachedAccessToken: string | null = null;
+
+export function initGoogleAuth(
+  onAuthSuccess?: (user: User, token: string | null) => void,
+  onAuthFailure?: () => void
+) {
+  if (!authInstance) {
+    if (onAuthFailure) onAuthFailure();
+    return () => {};
+  }
+  return onAuthStateChanged(authInstance, (user: User | null) => {
+    if (user) {
+      if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
+    } else if (!isSigningIn) {
+      cachedAccessToken = null;
+      if (onAuthFailure) onAuthFailure();
+    }
+  });
+}
+
+export async function verifyAdminAccess(user: User): Promise<boolean> {
+  if (!user.emailVerified || !user.email) return false;
+  if (user.email.toLowerCase() === OWNER_ADMIN_EMAIL) return true;
+  if (!dbInstance) return false;
+  try {
+    const snap = await getDoc(doc(dbInstance, 'admins', user.uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+function formatFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  const msg = err instanceof Error ? err.message : String(err);
+
+  if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Domain "${host}" is not authorized in Firebase Auth yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, then retry Google Sign-In.`;
+  }
+  if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
+    return 'Google Sign-In popup was closed before completing.';
+  }
+  if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+    return 'Browser blocked the Google Sign-In popup. Please allow popups for this site and try again.';
+  }
+  return msg || 'Google Admin Sign-In failed.';
+}
+
+export async function signInAdminWithGoogle(): Promise<User> {
+  if (!authInstance) {
+    throw new Error('Firebase Auth is not initialized.');
+  }
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(authInstance, adminGoogleProvider);
+    const user = result.user;
+    const authorized = await verifyAdminAccess(user);
+    if (!authorized) {
+      await authInstance.signOut();
+      throw new Error(
+        `Account "${user.email || 'unknown'}" is not authorized for admin access. Sign in with ${OWNER_ADMIN_EMAIL}.`
+      );
+    }
+    return user;
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err));
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function googleSignInForSheets(): Promise<{
+  user: User;
+  accessToken: string;
+}> {
+  if (!authInstance) {
+    throw new Error('Firebase Auth is not initialized.');
+  }
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(authInstance, sheetsProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error('Failed to obtain Google Sheets access token');
+    }
+    cachedAccessToken = credential.accessToken;
+    return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err));
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export function getCachedSheetsAccessToken(): string | null {
+  return cachedAccessToken;
+}
+
+export async function signOutGoogle(): Promise<void> {
+  if (authInstance) {
+    await authInstance.signOut();
+  }
+  cachedAccessToken = null;
+}
+
+export function generateTrackingId(prefix: 'REG' | 'UNB' | 'TOP' | 'REF'): string {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  const code = Array.from(bytes)
+    .map((b) => b.toString(36).toUpperCase())
+    .join('')
+    .replace(/[^A-Z0-9]/g, 'A')
+    .slice(0, 6);
+  return `${prefix}-${code}`;
+}
+
+function formatFirestoreTimestamp(val: unknown): string {
+  if (!val) return new Date().toISOString();
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object' && val !== null && 'toDate' in val) {
+    try {
+      return (val as Timestamp).toDate().toISOString();
+    } catch {
+      return new Date().toISOString();
+    }
+  }
+  return new Date().toISOString();
+}
+
+export type FirestoreTopDriver = TopDriverItem;
+
+export function subscribeToTopDrivers(
+  onData: (drivers: FirestoreTopDriver[]) => void,
+  onFallback: () => void
+): () => void {
+  if (!dbInstance) {
+    onFallback();
+    return () => {};
+  }
+  const colPath = 'top_drivers';
+  try {
+    const q = query(
+      collection(dbInstance, colPath),
+      where('rank', '>=', 1),
+      where('rank', '<=', 100),
+      orderBy('rank', 'asc'),
+      limit(20)
+    );
+
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        if (snapshot.empty) {
+          onFallback();
+          return;
+        }
+        const list: FirestoreTopDriver[] = snapshot.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            name: String(data.name || ''),
+            city: String(data.city || 'Lahore'),
+            vehicle: (data.vehicle as VehicleType) || 'Bike',
+            ridesCompleted: Number(data.ridesCompleted || 0),
+            rating: Number(data.rating || 5),
+            level: (data.level as FirestoreTopDriver['level']) || 'Gold',
+            rank: Number(data.rank || 1),
+            avatarUrl: data.avatarUrl ? String(data.avatarUrl) : undefined,
+          };
+        });
+        onData(list);
+      },
+      () => {
+        onFallback();
+      }
+    );
+  } catch {
+    onFallback();
+    return () => {};
+  }
+}
+
+export async function fetchTopDriversFirestore(): Promise<TopDriverItem[]> {
+  if (!dbInstance) return [];
+  try {
+    const q = query(
+      collection(dbInstance, 'top_drivers'),
+      where('rank', '>=', 1),
+      where('rank', '<=', 100),
+      orderBy('rank', 'asc'),
+      limit(20)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        name: String(data.name || ''),
+        city: String(data.city || 'Lahore'),
+        vehicle: (data.vehicle as VehicleType) || 'Bike',
+        ridesCompleted: Number(data.ridesCompleted || 0),
+        rating: Number(data.rating || 5),
+        level: (data.level as TopDriverItem['level']) || 'Gold',
+        rank: Number(data.rank || 1),
+        avatarUrl: data.avatarUrl ? String(data.avatarUrl) : undefined,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function syncDriverToFirestore(driver: FirestoreTopDriver): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const colPath = 'top_drivers';
+  try {
+    await setDoc(doc(dbInstance, colPath, driver.id), {
+      name: driver.name.trim().slice(0, 60),
+      city: (driver.city.trim() || 'Lahore').slice(0, 40),
+      vehicle: driver.vehicle,
+      ridesCompleted: Math.max(0, Math.min(100000, Math.round(driver.ridesCompleted))),
+      rating: Math.max(1, Math.min(5, Number(driver.rating))),
+      level: driver.level,
+      rank: Math.max(1, Math.min(100, Math.round(driver.rank))),
+      ...(driver.avatarUrl ? { avatarUrl: driver.avatarUrl.slice(0, 300) } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${colPath}/${driver.id}`);
+  }
+}
+
+export async function deleteDriverFromFirestore(driverId: string): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const colPath = 'top_drivers';
+  try {
+    await deleteDoc(doc(dbInstance, colPath, driverId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${colPath}/${driverId}`);
+  }
+}
+
+export interface PortalPublicConfigData {
+  whatsappNumber: string;
+  activityPopups: ActivityPopupSettings;
+}
+
+export async function fetchPortalPublicConfig(): Promise<PortalPublicConfigData | null> {
+  if (!dbInstance) return null;
+  try {
+    const snap = await getDoc(doc(dbInstance, 'portal_config', 'public'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      whatsappNumber: String(data.whatsappNumber || '923001234567'),
+      activityPopups: data.activityPopups as ActivityPopupSettings,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function savePortalPublicConfig(
+  whatsappNumber: string,
+  activityPopups: ActivityPopupSettings
+): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const cleanWa = whatsappNumber.replace(/[^0-9]/g, '').slice(0, 20);
+  const safeWa = cleanWa.length >= 7 ? cleanWa : '923001234567';
+  const names = (activityPopups.customNames || [])
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .slice(0, 50);
+  const cities = (activityPopups.customCities || [])
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .slice(0, 50);
+
+  try {
+    await setDoc(doc(dbInstance, 'portal_config', 'public'), {
+      whatsappNumber: safeWa,
+      activityPopups: {
+        enabled: Boolean(activityPopups.enabled),
+        intervalSeconds: Math.max(4, Math.min(120, Math.round(activityPopups.intervalSeconds || 9))),
+        durationSeconds: Math.max(3, Math.min(20, Math.round(activityPopups.durationSeconds || 5))),
+        enabledTypes: (activityPopups.enabledTypes || []).slice(0, 5),
+        customNames: names.length > 0 ? names : ['Ahmad'],
+        customCities: cities.length > 0 ? cities : ['Lahore'],
+      },
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'portal_config/public');
+  }
+}
+
+export interface PortalAdminMetaData {
+  spreadsheetId: string;
+  formWebhookUrl: string;
+}
+
+export async function fetchPortalAdminMeta(): Promise<PortalAdminMetaData> {
+  if (!dbInstance) return { spreadsheetId: '', formWebhookUrl: '' };
+  try {
+    const snap = await getDoc(doc(dbInstance, 'portal_config', 'admin_meta'));
+    if (!snap.exists()) return { spreadsheetId: '', formWebhookUrl: '' };
+    const data = snap.data();
+    return {
+      spreadsheetId: String(data.spreadsheetId || ''),
+      formWebhookUrl: String(data.formWebhookUrl || ''),
+    };
+  } catch {
+    return { spreadsheetId: '', formWebhookUrl: '' };
+  }
+}
+
+export async function savePortalAdminMeta(
+  spreadsheetId: string,
+  formWebhookUrl?: string
+): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const payload: {
+    spreadsheetId: string;
+    formWebhookUrl?: string;
+    updatedAt: ReturnType<typeof serverTimestamp>;
+  } = {
+    spreadsheetId: spreadsheetId.trim().slice(0, 120),
+    updatedAt: serverTimestamp(),
+  };
+  if (formWebhookUrl && formWebhookUrl.trim()) {
+    payload.formWebhookUrl = formWebhookUrl.trim().slice(0, 300);
+  }
+  try {
+    await setDoc(doc(dbInstance, 'portal_config', 'admin_meta'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'portal_config/admin_meta');
+  }
+}
+
+export async function fetchChallengeParticipantsFirestore(): Promise<PublicChallengeParticipant[]> {
+  if (!dbInstance) return [];
+  try {
+    const q = query(
+      collection(dbInstance, 'challenge_participants'),
+      where('targetRides', '==', 100),
+      limit(25)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        firstName: String(data.firstName || 'Driver'),
+        vehicle: (data.vehicle as VehicleType) || 'Bike',
+        ridesCompleted: Number(data.ridesCompleted || 0),
+        targetRides: 100,
+        status: (data.status as ChallengeStatus) || 'Active',
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchChallengeParticipantByIdFirestore(
+  id: string
+): Promise<PublicChallengeParticipant | null> {
+  if (!dbInstance) return null;
+  try {
+    const snap = await getDoc(doc(dbInstance, 'challenge_participants', id));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      id: snap.id,
+      firstName: String(data.firstName || 'Driver'),
+      vehicle: (data.vehicle as VehicleType) || 'Bike',
+      ridesCompleted: Number(data.ridesCompleted || 0),
+      targetRides: 100,
+      status: (data.status as ChallengeStatus) || 'Active',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function createChallengeParticipantFirestore(payload: {
+  id: string;
+  firstName: string;
+  vehicle: VehicleType;
+  ridesCompleted: number;
+}): Promise<PublicChallengeParticipant> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const firstName = payload.firstName.trim().split(/\s+/)[0].slice(0, 40) || 'Driver';
+  const ridesCompleted = Math.max(0, Math.min(60, Math.round(payload.ridesCompleted || 0)));
+  try {
+    await setDoc(doc(dbInstance, 'challenge_participants', payload.id), {
+      firstName,
+      vehicle: payload.vehicle,
+      ridesCompleted,
+      targetRides: 100,
+      status: 'Active',
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: payload.id,
+      firstName,
+      vehicle: payload.vehicle,
+      ridesCompleted,
+      targetRides: 100,
+      status: 'Active',
+    };
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.CREATE,
+      `challenge_participants/${payload.id}`
+    );
+  }
+}
+
+export async function updateChallengeParticipantFirestore(
+  id: string,
+  payload: {
+    firstName: string;
+    vehicle: VehicleType;
+    ridesCompleted: number;
+    status: ChallengeStatus;
+  }
+): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  try {
+    await setDoc(doc(dbInstance, 'challenge_participants', id), {
+      firstName: payload.firstName.trim().slice(0, 40) || 'Driver',
+      vehicle: payload.vehicle,
+      ridesCompleted: Math.max(0, Math.min(500, Math.round(payload.ridesCompleted))),
+      targetRides: 100,
+      status: payload.status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `challenge_participants/${id}`);
+  }
+}
+
+export interface FirestoreRegistrationInput {
+  id: string;
+  fullName: string;
+  whatsapp: string;
+  vehicle: VehicleType;
+  licenseType: LicenseType;
+  city: string;
+  notes?: string;
+  cnicAttached?: string;
+  vehicleDocsAttached?: string;
+  licenseAttached?: string;
+}
+
+export async function createRegistrationFirestore(
+  input: FirestoreRegistrationInput
+): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const docData: Record<string, unknown> = {
+    fullName: input.fullName.trim().slice(0, 80),
+    whatsapp: input.whatsapp.trim().slice(0, 24),
+    vehicle: input.vehicle,
+    licenseType: input.licenseType,
+    city: (input.city.trim() || 'Lahore').slice(0, 40),
+    status: 'Pending Verification',
+    sheetSynced: false,
+    createdAt: serverTimestamp(),
+  };
+  if (input.notes?.trim()) docData.notes = input.notes.trim().slice(0, 300);
+  if (input.cnicAttached?.trim()) docData.cnicAttached = input.cnicAttached.trim().slice(0, 120);
+  if (input.vehicleDocsAttached?.trim()) {
+    docData.vehicleDocsAttached = input.vehicleDocsAttached.trim().slice(0, 120);
+  }
+  if (input.licenseAttached?.trim()) {
+    docData.licenseAttached = input.licenseAttached.trim().slice(0, 120);
+  }
+
+  try {
+    await setDoc(doc(dbInstance, 'registrations', input.id), docData);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `registrations/${input.id}`);
+  }
+}
+
+export interface FirestoreRegistrationRow {
+  id: string;
+  fullName: string;
+  whatsapp: string;
+  vehicle: VehicleType;
+  licenseType: string;
+  city: string;
+  notes: string;
+  cnicAttached: string;
+  vehicleDocsAttached: string;
+  licenseAttached: string;
+  status: string;
+  sheetSynced: boolean;
+  createdAt: string;
+}
+
+export async function fetchRegistrationsFirestore(): Promise<FirestoreRegistrationRow[]> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  try {
+    const q = query(
+      collection(dbInstance, 'registrations'),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        fullName: String(data.fullName || ''),
+        whatsapp: String(data.whatsapp || ''),
+        vehicle: (data.vehicle as VehicleType) || 'Bike',
+        licenseType: String(data.licenseType || 'Learner'),
+        city: String(data.city || 'Lahore'),
+        notes: String(data.notes || ''),
+        cnicAttached: String(data.cnicAttached || 'Not attached'),
+        vehicleDocsAttached: String(data.vehicleDocsAttached || 'Not attached'),
+        licenseAttached: String(data.licenseAttached || 'Not attached'),
+        status: String(data.status || 'Pending Verification'),
+        sheetSynced: Boolean(data.sheetSynced),
+        createdAt: formatFirestoreTimestamp(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'registrations');
+  }
+}
+
+export async function markRegistrationsSyncedFirestore(ids: string[]): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  for (const id of ids) {
+    try {
+      await updateDoc(doc(dbInstance, 'registrations', id), { sheetSynced: true });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `registrations/${id}`);
+    }
+  }
+}
+
+export async function createUnblockRequestFirestore(input: {
+  id: string;
+  name: string;
+  phone: string;
+  reason: string;
+  details?: string;
+}): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const docData: Record<string, unknown> = {
+    name: input.name.trim().slice(0, 80),
+    phone: input.phone.trim().slice(0, 24),
+    reason: input.reason.trim().slice(0, 60),
+    status: 'Submitted for Review',
+    createdAt: serverTimestamp(),
+  };
+  if (input.details?.trim()) {
+    docData.details = input.details.trim().slice(0, 400);
+  }
+  try {
+    await setDoc(doc(dbInstance, 'unblock_requests', input.id), docData);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `unblock_requests/${input.id}`);
+  }
+}
+
+export async function fetchUnblockRequestsFirestore() {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  try {
+    const q = query(
+      collection(dbInstance, 'unblock_requests'),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        name: String(data.name || ''),
+        phone: String(data.phone || ''),
+        reason: String(data.reason || ''),
+        details: String(data.details || ''),
+        status: String(data.status || 'Submitted for Review'),
+        createdAt: formatFirestoreTimestamp(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'unblock_requests');
+  }
+}
+
+export async function createTopupRequestFirestore(input: {
+  id: string;
+  name: string;
+  phone: string;
+  office: string;
+  issue?: string;
+}): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const docData: Record<string, unknown> = {
+    name: input.name.trim().slice(0, 80),
+    phone: input.phone.trim().slice(0, 24),
+    office: input.office.trim().slice(0, 120),
+    status: 'Office Visit Scheduled',
+    createdAt: serverTimestamp(),
+  };
+  if (input.issue?.trim()) {
+    docData.issue = input.issue.trim().slice(0, 400);
+  }
+  try {
+    await setDoc(doc(dbInstance, 'topup_requests', input.id), docData);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `topup_requests/${input.id}`);
+  }
+}
+
+export async function fetchTopupRequestsFirestore() {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  try {
+    const q = query(
+      collection(dbInstance, 'topup_requests'),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        name: String(data.name || ''),
+        phone: String(data.phone || ''),
+        office: String(data.office || ''),
+        issue: String(data.issue || ''),
+        status: String(data.status || 'Office Visit Scheduled'),
+        createdAt: formatFirestoreTimestamp(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'topup_requests');
+  }
+}
