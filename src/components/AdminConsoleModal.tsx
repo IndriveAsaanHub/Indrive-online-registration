@@ -33,12 +33,18 @@ import {
   markRegistrationsSyncedFirestore,
   savePortalAdminMeta,
   savePortalPublicConfig,
+  seedChallengeParticipantsFirestore,
+  seedTopDriversFirestore,
   signInAdminWithGoogle,
   signOutGoogle,
   syncDriverToFirestore,
   updateChallengeParticipantFirestore,
   verifyAdminAccess,
 } from '../firebase';
+import {
+  STATIC_FALLBACK_PARTICIPANTS,
+  STATIC_FALLBACK_TOP_DRIVERS,
+} from '../data/staticFallback';
 import {
   ActivityEventType,
   ActivityPopupSettings,
@@ -59,7 +65,7 @@ import { useToast } from './ToastProvider';
 interface AdminConsoleModalProps {
   open: boolean;
   onClose: () => void;
-  onPublicDataChanged: () => void;
+  onPublicDataChanged: (source?: 'backend' | 'firebase') => void;
 }
 
 type AdminTab =
@@ -212,6 +218,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [drvRating, setDrvRating] = useState('4.92');
   const [drvLevel, setDrvLevel] = useState<DriverLevel>('Gold');
   const [drvRank, setDrvRank] = useState('1');
+  const [challengeRidesDraft, setChallengeRidesDraft] = useState<Record<string, string>>({});
 
   // Staff Form
   const [stfName, setStfName] = useState('');
@@ -584,13 +591,21 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setErrorMsg('');
     setStatusMsg('');
 
+    if (drvName.trim().length < 2) {
+      const msg = 'Driver name must be at least 2 characters.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: msg });
+      return;
+    }
+
     if (authMode === 'firebase') {
       try {
         const safeRank = Math.max(1, Math.min(100, Math.round(Number(drvRank) || 1)));
+        const safeCity = drvCity.trim().length >= 2 ? drvCity.trim() : 'Lahore';
         const driver: TopDriverItem = {
           id: `drv-rank-${safeRank}`,
           name: drvName.trim(),
-          city: drvCity.trim() || 'Lahore',
+          city: safeCity,
           vehicle: drvVehicle,
           ridesCompleted: Math.max(0, Math.round(Number(drvRides) || 0)),
           rating: Math.max(1, Math.min(5, Number(drvRating) || 5)),
@@ -600,9 +615,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         await syncDriverToFirestore(driver);
         await loadFirebaseAdminData();
         setDrvName('');
-        setStatusMsg('Top Driver updated in Firestore.');
-        showToast({ type: 'success', title: 'Top Driver updated.' });
-        onPublicDataChanged();
+        setStatusMsg('Top Driver updated in Cloud Firestore — live panel synced.');
+        showToast({ type: 'success', title: 'Top Driver updated live.' });
+        onPublicDataChanged('firebase');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to save driver.';
         setErrorMsg(msg);
@@ -645,7 +660,41 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setDrvName('');
     setStatusMsg('Top Driver updated.');
     showToast({ type: 'success', title: 'Top Driver updated.' });
-    onPublicDataChanged();
+    onPublicDataChanged('backend');
+  };
+
+  const handleSeedStarterDrivers = async () => {
+    if (!token || authMode !== 'firebase') return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await seedTopDriversFirestore(STATIC_FALLBACK_TOP_DRIVERS);
+      await loadFirebaseAdminData();
+      onPublicDataChanged('firebase');
+      setStatusMsg('Default 10 drivers synced to Cloud Firestore.');
+      showToast({ type: 'success', title: '10 starter drivers synced to live cloud.' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not sync starter drivers.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: msg });
+    }
+  };
+
+  const handleSeedStarterChallenge = async () => {
+    if (!token || authMode !== 'firebase') return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await seedChallengeParticipantsFirestore(STATIC_FALLBACK_PARTICIPANTS);
+      await loadFirebaseAdminData();
+      onPublicDataChanged('firebase');
+      setStatusMsg('Starter challenge participants synced to Cloud Firestore.');
+      showToast({ type: 'success', title: 'Challenge participants synced to live cloud.' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not sync challenge participants.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: msg });
+    }
   };
 
   const handleDeleteDriver = async (id: string) => {
@@ -655,7 +704,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         await deleteDriverFromFirestore(id);
         await loadFirebaseAdminData();
         showToast({ type: 'info', title: 'Driver removed from leaderboard.' });
-        onPublicDataChanged();
+        onPublicDataChanged('firebase');
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Could not delete driver.');
       }
@@ -676,7 +725,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         }
       }
       showToast({ type: 'info', title: 'Driver removed from leaderboard.' });
-      onPublicDataChanged();
+      onPublicDataChanged('backend');
     }
   };
 
@@ -697,15 +746,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           status,
         });
         await loadFirebaseAdminData();
-        onPublicDataChanged();
-        setStatusMsg(`Updated ${id}.`);
+        onPublicDataChanged('firebase');
+        setStatusMsg(`Updated ${id} live.`);
         showToast({
           type: 'success',
           title: `Updated ${id}`,
           message: `${ridesCompleted} rides · ${status}`,
         });
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Could not update challenge.');
+        const msg = err instanceof Error ? err.message : 'Could not update challenge.';
+        setErrorMsg(msg);
+        showToast({ type: 'error', title: msg });
       }
       return;
     }
@@ -719,7 +770,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     });
     if (res.ok) {
       await loadAdminData(token);
-      onPublicDataChanged();
+      onPublicDataChanged('backend');
       setStatusMsg(`Updated ${id}.`);
       showToast({ type: 'success', title: `Updated ${id}`, message: `${ridesCompleted} rides · ${status}` });
     }
@@ -738,9 +789,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           savePortalPublicConfig(whatsappSetting, draftPopups),
           savePortalAdminMeta(spreadsheetId, formWebhookUrl),
         ]);
-        setStatusMsg('Settings saved to Firestore.');
-        showToast({ type: 'success', title: 'Settings saved.' });
-        onPublicDataChanged();
+        setStatusMsg('Settings saved to Cloud Firestore — live panel updated.');
+        showToast({ type: 'success', title: 'Settings saved live.' });
+        onPublicDataChanged('firebase');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to save settings.';
         setErrorMsg(msg);
@@ -773,7 +824,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
     setStatusMsg('Settings saved.');
     showToast({ type: 'success', title: 'Settings saved.' });
-    onPublicDataChanged();
+    onPublicDataChanged('backend');
   };
 
   const buildPopupSettingsDraft = (): ActivityPopupSettings => {
@@ -814,13 +865,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       if (authMode === 'firebase') {
         await savePortalPublicConfig(whatsappSetting, draft);
         applyPopupSettingsToForm(draft);
-        setStatusMsg('Live Activity Side Popup settings saved to Firestore.');
+        setStatusMsg('Live Activity Side Popup settings saved to Cloud Firestore.');
         showToast({
           type: 'success',
           title: draft.enabled ? 'Live Popups Enabled & Saved' : 'Live Popups Paused & Saved',
           message: `Every ${draft.intervalSeconds}s · Visible ${draft.durationSeconds}s`,
         });
-        onPublicDataChanged();
+        onPublicDataChanged('firebase');
         return;
       }
 
@@ -849,10 +900,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         title: draft.enabled ? 'Live Popups Enabled & Saved' : 'Live Popups Paused & Saved',
         message: `Every ${draft.intervalSeconds}s · Visible ${draft.durationSeconds}s`,
       });
-      onPublicDataChanged();
-    } catch {
-      setErrorMsg('Network error saving popup settings.');
-      showToast({ type: 'error', title: 'Network error saving popup settings.' });
+      onPublicDataChanged('backend');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to save popup settings.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: 'Save failed', message: msg });
     } finally {
       setPopupSaving(false);
     }
@@ -1547,7 +1599,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         : 'text-[#141414]/75 dark:text-white/75 hover:text-[#141414] dark:hover:text-white'
                     }`}
                   >
-                    Google Sheets & Form
+                    WhatsApp, Sheets & Settings
                   </button>
                 )}
                 {authMode === 'backend' && hasPerm('manage_team') && (
@@ -1723,27 +1775,61 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   </form>
 
                   <div className="glass-card rounded-2xl divide-y divide-[#141414]/10 dark:divide-white/10">
-                    {topDrivers.map((d) => (
-                      <div
-                        key={d.id}
-                        className="p-3.5 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="dark:text-white/90">
-                          <span className="font-mono font-bold mr-2 dark:text-[#C0F11C]">#{d.rank}</span>
-                          <span className="font-bold dark:text-white">{d.name}</span> · {d.vehicle} ·{' '}
-                          <span className="font-mono">{d.ridesCompleted} rides</span> ·{' '}
-                          <span className="font-semibold dark:text-[#C0F11C]">{d.level}</span>
+                    {topDrivers.length === 0 ? (
+                      <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <div className="text-[#141414]/75 dark:text-white/75">
+                          No drivers saved in Cloud Firestore yet (live page is showing default starter drivers).
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDriver(d.id)}
-                          className="min-h-[34px] px-2.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Remove</span>
-                        </button>
+                        {authMode === 'firebase' && (
+                          <button
+                            type="button"
+                            onClick={handleSeedStarterDrivers}
+                            className="min-h-[38px] px-4 rounded-xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-xs shrink-0 cursor-pointer"
+                          >
+                            Sync Default 10 Drivers to Cloud
+                          </button>
+                        )}
                       </div>
-                    ))}
+                    ) : (
+                      topDrivers.map((d) => (
+                        <div
+                          key={d.id}
+                          className="p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="dark:text-white/90">
+                            <span className="font-mono font-bold mr-2 dark:text-[#C0F11C]">#{d.rank}</span>
+                            <span className="font-bold dark:text-white">{d.name}</span> · {d.city} · {d.vehicle} ·{' '}
+                            <span className="font-mono">{d.ridesCompleted} rides</span> ·{' '}
+                            <span className="font-semibold dark:text-[#C0F11C]">{d.level}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDrvRank(String(d.rank));
+                                setDrvName(d.name);
+                                setDrvCity(d.city);
+                                setDrvVehicle(d.vehicle);
+                                setDrvRides(String(d.ridesCompleted));
+                                setDrvRating(String(d.rating));
+                                setDrvLevel(d.level);
+                              }}
+                              className="min-h-[34px] px-2.5 rounded-lg bg-[#141414]/10 dark:bg-white/10 text-[#141414] dark:text-white hover:bg-[#141414]/20 dark:hover:bg-white/20 font-bold cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDriver(d.id)}
+                              className="min-h-[34px] px-2.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -1751,48 +1837,85 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               {/* Tab 3: 100-Ride Challenge */}
               {activeTab === 'challenge' && (
                 <div className="glass-card rounded-2xl divide-y divide-[#141414]/10 dark:divide-white/10">
-                  {challengeRows.map((p) => (
-                    <div
-                      key={p.id}
-                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                    >
-                      <div>
-                        <div className="font-bold text-sm dark:text-white">
-                          {p.name} <span className="dark:text-[#C0F11C]">({p.id})</span>
-                        </div>
-                        <div className="text-[#141414]/70 dark:text-white/70 font-mono">
-                          {p.phone} · {p.vehicle}
-                        </div>
+                  {challengeRows.length === 0 ? (
+                    <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div className="text-[#141414]/75 dark:text-white/75">
+                        No challenge participants saved in Cloud Firestore yet (live page shows starter drivers).
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="number"
-                          min={0}
-                          max={200}
-                          defaultValue={p.ridesCompleted}
-                          onBlur={(e) =>
-                            handleUpdateChallenge(p.id, Number(e.target.value), p.status)
-                          }
-                          className="w-20 min-h-[38px] px-2.5 rounded-xl bg-white border border-[#141414]/15 font-mono"
-                        />
-                        <select
-                          value={p.status}
-                          onChange={(e) =>
-                            handleUpdateChallenge(
-                              p.id,
-                              p.ridesCompleted,
-                              e.target.value as ChallengeStatus
-                            )
-                          }
-                          className="min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-bold"
+                      {authMode === 'firebase' && (
+                        <button
+                          type="button"
+                          onClick={handleSeedStarterChallenge}
+                          className="min-h-[38px] px-4 rounded-xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-xs shrink-0 cursor-pointer"
                         >
-                          <option value="Active">Active</option>
-                          <option value="Gift Unlocked">Gift Unlocked</option>
-                          <option value="ID Promoted">ID Promoted</option>
-                        </select>
-                      </div>
+                          Load Starter Challenge Drivers
+                        </button>
+                      )}
                     </div>
-                  ))}
+                  ) : (
+                    challengeRows.map((p) => {
+                      const draftVal =
+                        challengeRidesDraft[p.id] ?? String(p.ridesCompleted);
+                      return (
+                        <div
+                          key={p.id}
+                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-sm dark:text-white">
+                              {p.name} <span className="dark:text-[#C0F11C]">({p.id})</span>
+                            </div>
+                            <div className="text-[#141414]/70 dark:text-white/70 font-mono">
+                              {p.phone} · {p.vehicle}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="number"
+                              min={0}
+                              max={200}
+                              value={draftVal}
+                              onChange={(e) =>
+                                setChallengeRidesDraft((prev) => ({
+                                  ...prev,
+                                  [p.id]: e.target.value,
+                                }))
+                              }
+                              className="w-20 min-h-[38px] px-2.5 rounded-xl bg-white border border-[#141414]/15 font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateChallenge(
+                                  p.id,
+                                  Number(draftVal || 0),
+                                  p.status
+                                )
+                              }
+                              className="min-h-[38px] px-3 rounded-xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            <select
+                              value={p.status}
+                              onChange={(e) =>
+                                handleUpdateChallenge(
+                                  p.id,
+                                  Number(draftVal || p.ridesCompleted),
+                                  e.target.value as ChallengeStatus
+                                )
+                              }
+                              className="min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-bold"
+                            >
+                              <option value="Active">Active</option>
+                              <option value="Gift Unlocked">Gift Unlocked</option>
+                              <option value="ID Promoted">ID Promoted</option>
+                            </select>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               )}
 

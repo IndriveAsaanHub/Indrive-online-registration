@@ -269,7 +269,7 @@ function formatFirestoreTimestamp(val: unknown): string {
 export type FirestoreTopDriver = TopDriverItem;
 
 export function subscribeToTopDrivers(
-  onData: (drivers: FirestoreTopDriver[]) => void,
+  onData: (drivers: FirestoreTopDriver[], isEmpty: boolean) => void,
   onFallback: () => void
 ): () => void {
   if (!dbInstance) {
@@ -290,7 +290,7 @@ export function subscribeToTopDrivers(
       q,
       (snapshot) => {
         if (snapshot.empty) {
-          onFallback();
+          onData([], true);
           return;
         }
         const list: FirestoreTopDriver[] = snapshot.docs.map((d) => {
@@ -307,7 +307,7 @@ export function subscribeToTopDrivers(
             avatarUrl: data.avatarUrl ? String(data.avatarUrl) : undefined,
           };
         });
-        onData(list);
+        onData(list, false);
       },
       () => {
         onFallback();
@@ -396,6 +396,30 @@ export async function fetchPortalPublicConfig(): Promise<PortalPublicConfigData 
     };
   } catch {
     return null;
+  }
+}
+
+export function subscribeToPortalPublicConfig(
+  onData: (config: PortalPublicConfigData) => void
+): () => void {
+  if (!dbInstance) return () => {};
+  try {
+    return onSnapshot(
+      doc(dbInstance, 'portal_config', 'public'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        onData({
+          whatsappNumber: String(data.whatsappNumber || '923001234567'),
+          activityPopups: data.activityPopups as ActivityPopupSettings,
+        });
+      },
+      () => {
+        // Ignore transient offline errors; initial fallback stays active
+      }
+    );
+  } catch {
+    return () => {};
   }
 }
 
@@ -498,6 +522,71 @@ export async function fetchChallengeParticipantsFirestore(): Promise<PublicChall
     });
   } catch {
     return [];
+  }
+}
+
+export function subscribeToChallengeParticipants(
+  onData: (participants: PublicChallengeParticipant[], isEmpty: boolean) => void
+): () => void {
+  if (!dbInstance) return () => {};
+  try {
+    const q = query(
+      collection(dbInstance, 'challenge_participants'),
+      where('targetRides', '==', 100),
+      limit(25)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        if (snap.empty) {
+          onData([], true);
+          return;
+        }
+        const list: PublicChallengeParticipant[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            firstName: String(data.firstName || 'Driver'),
+            vehicle: (data.vehicle as VehicleType) || 'Bike',
+            ridesCompleted: Number(data.ridesCompleted || 0),
+            targetRides: 100,
+            status: (data.status as ChallengeStatus) || 'Active',
+          };
+        });
+        onData(list, false);
+      },
+      () => {
+        // Ignore transient offline errors
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function seedTopDriversFirestore(drivers: TopDriverItem[]): Promise<void> {
+  for (const driver of drivers.slice(0, 10)) {
+    await syncDriverToFirestore(driver);
+  }
+}
+
+export async function seedChallengeParticipantsFirestore(
+  participants: PublicChallengeParticipant[]
+): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  for (const p of participants.slice(0, 10)) {
+    try {
+      await setDoc(doc(dbInstance, 'challenge_participants', p.id), {
+        firstName: p.firstName.trim().slice(0, 40) || 'Driver',
+        vehicle: p.vehicle,
+        ridesCompleted: Math.max(0, Math.min(500, Math.round(p.ridesCompleted))),
+        targetRides: 100,
+        status: p.status,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `challenge_participants/${p.id}`);
+    }
   }
 }
 

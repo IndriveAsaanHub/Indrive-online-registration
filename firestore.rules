@@ -143,7 +143,7 @@ service cloud.firestore {
     // Public non-PII leaderboard collection
     match /top_drivers/{driverId} {
       allow get: if isValidId(driverId);
-      allow list: if resource.data.rank is int && resource.data.rank >= 1 && resource.data.rank <= 100;
+      allow list: if resource.data.rank >= 1 && resource.data.rank <= 100;
       allow create: if isAdmin() && isValidId(driverId) && isValidTopDriver(incoming()) &&
         (!incoming().keys().hasAny(['updatedAt']) || incoming().updatedAt == request.time);
       allow update: if isAdmin() && isValidId(driverId) && isValidTopDriver(incoming()) &&

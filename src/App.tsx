@@ -38,7 +38,9 @@ export default function App() {
   const [challengeParticipants, setChallengeParticipants] = useState<
     PublicChallengeParticipant[]
   >(STATIC_FALLBACK_PARTICIPANTS);
-  const firestoreSyncedRef = useRef(false);
+  const firebaseDriversSyncedRef = useRef(false);
+  const firebasePublicSyncedRef = useRef(false);
+  const firebaseChallengeSyncedRef = useRef(false);
 
   const t = DICTIONARY[lang];
   useSeoMetadata({ lang, whatsappNumber });
@@ -65,15 +67,23 @@ export default function App() {
         fb.fetchTopDriversFirestore(),
       ]);
       if (pubCfg) {
+        firebasePublicSyncedRef.current = true;
         if (pubCfg.whatsappNumber) setWhatsappNumber(pubCfg.whatsappNumber);
         if (pubCfg.activityPopups) setActivityPopupSettings(pubCfg.activityPopups);
       }
       if (participants.length > 0) {
+        firebaseChallengeSyncedRef.current = true;
         setChallengeParticipants(participants);
+      } else if (firebaseChallengeSyncedRef.current) {
+        firebaseChallengeSyncedRef.current = false;
+        setChallengeParticipants(STATIC_FALLBACK_PARTICIPANTS);
       }
       if (drivers.length > 0) {
-        firestoreSyncedRef.current = true;
+        firebaseDriversSyncedRef.current = true;
         setTopDrivers(drivers);
+      } else if (firebaseDriversSyncedRef.current) {
+        firebaseDriversSyncedRef.current = false;
+        setTopDrivers(STATIC_FALLBACK_TOP_DRIVERS);
       }
     } catch {
       // Static fallback data already rendered
@@ -94,14 +104,24 @@ export default function App() {
         return;
       }
       const data = (await res.json()) as OverviewResponse;
-      if (data.whatsappNumber) setWhatsappNumber(data.whatsappNumber);
-      if (data.activityPopupSettings) {
-        setActivityPopupSettings(data.activityPopupSettings);
+      if (!firebasePublicSyncedRef.current) {
+        if (data.whatsappNumber) setWhatsappNumber(data.whatsappNumber);
+        if (data.activityPopupSettings) {
+          setActivityPopupSettings(data.activityPopupSettings);
+        }
       }
-      if (Array.isArray(data.refreshParticipants) && data.refreshParticipants.length > 0) {
+      if (
+        Array.isArray(data.refreshParticipants) &&
+        data.refreshParticipants.length > 0 &&
+        !firebaseChallengeSyncedRef.current
+      ) {
         setChallengeParticipants(data.refreshParticipants);
       }
-      if (Array.isArray(data.topDrivers) && data.topDrivers.length > 0 && !firestoreSyncedRef.current) {
+      if (
+        Array.isArray(data.topDrivers) &&
+        data.topDrivers.length > 0 &&
+        !firebaseDriversSyncedRef.current
+      ) {
         setTopDrivers(data.topDrivers);
       }
     } catch {
@@ -109,67 +129,113 @@ export default function App() {
     }
   }, [loadPublicFromFirestore]);
 
-  const refreshAllFromApi = useCallback(async () => {
-    try {
-      const fb = await import('./firebase');
-      if (fb.isStaticHosting()) {
+  const refreshAllFromApi = useCallback(
+    async (source?: 'backend' | 'firebase') => {
+      try {
+        const fb = await import('./firebase');
+        if (source === 'firebase' || fb.isStaticHosting()) {
+          await loadPublicFromFirestore();
+          return;
+        }
+        const res = await fetch('/api/indrive/overview');
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) {
+          await loadPublicFromFirestore();
+          return;
+        }
+        const data = (await res.json()) as OverviewResponse;
+        if (source === 'backend' || !firebasePublicSyncedRef.current) {
+          if (data.whatsappNumber) setWhatsappNumber(data.whatsappNumber);
+          if (data.activityPopupSettings) {
+            setActivityPopupSettings(data.activityPopupSettings);
+          }
+        }
+        if (
+          Array.isArray(data.refreshParticipants) &&
+          (source === 'backend' || !firebaseChallengeSyncedRef.current)
+        ) {
+          setChallengeParticipants(data.refreshParticipants);
+        }
+        if (
+          Array.isArray(data.topDrivers) &&
+          (source === 'backend' || !firebaseDriversSyncedRef.current)
+        ) {
+          setTopDrivers(data.topDrivers);
+        }
+      } catch {
         await loadPublicFromFirestore();
-        return;
       }
-      const res = await fetch('/api/indrive/overview');
-      const ct = res.headers.get('content-type') || '';
-      if (!res.ok || !ct.includes('application/json')) {
-        await loadPublicFromFirestore();
-        return;
-      }
-      const data = (await res.json()) as OverviewResponse;
-      if (data.whatsappNumber) setWhatsappNumber(data.whatsappNumber);
-      if (data.activityPopupSettings) {
-        setActivityPopupSettings(data.activityPopupSettings);
-      }
-      if (Array.isArray(data.refreshParticipants)) {
-        setChallengeParticipants(data.refreshParticipants);
-      }
-      if (Array.isArray(data.topDrivers)) {
-        setTopDrivers(data.topDrivers);
-      }
-    } catch {
-      await loadPublicFromFirestore();
-    }
-  }, [loadPublicFromFirestore]);
+    },
+    [loadPublicFromFirestore]
+  );
 
   useEffect(() => {
-    let unsub = () => {};
+    let unsubDrivers = () => {};
+    let unsubPublic = () => {};
+    let unsubChallenge = () => {};
     let cancelled = false;
 
     fetchOverview();
 
     import('./firebase')
-      .then(({ subscribeToTopDrivers, testFirestoreConnection }) => {
-        if (cancelled) return;
-        testFirestoreConnection().catch(() => {});
-        unsub = subscribeToTopDrivers(
-          (firestoreDrivers) => {
+      .then(
+        ({
+          subscribeToTopDrivers,
+          subscribeToPortalPublicConfig,
+          subscribeToChallengeParticipants,
+          testFirestoreConnection,
+        }) => {
+          if (cancelled) return;
+          testFirestoreConnection().catch(() => {});
+
+          unsubPublic = subscribeToPortalPublicConfig((pubCfg) => {
             if (cancelled) return;
-            if (firestoreDrivers.length > 0) {
-              firestoreSyncedRef.current = true;
-              setTopDrivers(firestoreDrivers);
-            } else {
-              fetchOverview();
+            firebasePublicSyncedRef.current = true;
+            if (pubCfg.whatsappNumber) setWhatsappNumber(pubCfg.whatsappNumber);
+            if (pubCfg.activityPopups) setActivityPopupSettings(pubCfg.activityPopups);
+          });
+
+          unsubDrivers = subscribeToTopDrivers(
+            (firestoreDrivers, isEmpty) => {
+              if (cancelled) return;
+              if (!isEmpty && firestoreDrivers.length > 0) {
+                firebaseDriversSyncedRef.current = true;
+                setTopDrivers(firestoreDrivers);
+              } else if (firebaseDriversSyncedRef.current) {
+                firebaseDriversSyncedRef.current = false;
+                setTopDrivers(STATIC_FALLBACK_TOP_DRIVERS);
+              } else {
+                fetchOverview();
+              }
+            },
+            () => {
+              if (!cancelled) fetchOverview();
             }
-          },
-          () => {
-            if (!cancelled) fetchOverview();
-          }
-        );
-      })
+          );
+
+          unsubChallenge = subscribeToChallengeParticipants(
+            (participants, isEmpty) => {
+              if (cancelled) return;
+              if (!isEmpty && participants.length > 0) {
+                firebaseChallengeSyncedRef.current = true;
+                setChallengeParticipants(participants);
+              } else if (firebaseChallengeSyncedRef.current) {
+                firebaseChallengeSyncedRef.current = false;
+                setChallengeParticipants(STATIC_FALLBACK_PARTICIPANTS);
+              }
+            }
+          );
+        }
+      )
       .catch(() => {
         if (!cancelled) fetchOverview();
       });
 
     return () => {
       cancelled = true;
-      unsub();
+      unsubDrivers();
+      unsubPublic();
+      unsubChallenge();
     };
   }, [fetchOverview]);
 
