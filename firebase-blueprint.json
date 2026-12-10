@@ -82,7 +82,7 @@
     },
     "PortalPublicConfig": {
       "title": "PortalPublicConfig",
-      "description": "Public portal settings including WhatsApp support number and live activity popup config.",
+      "description": "Public portal settings including WhatsApp support number, live activity popups, office locations, QR settings, and social page previews.",
       "type": "object",
       "properties": {
         "whatsappNumber": {
@@ -93,6 +93,18 @@
         "activityPopups": {
           "type": "object",
           "description": "Randomized side popup configuration"
+        },
+        "offices": {
+          "type": "array",
+          "description": "Dynamic physical office locations and QR targets"
+        },
+        "qrConfig": {
+          "type": "object",
+          "description": "QR code generator configuration for offices and registration links"
+        },
+        "socialPages": {
+          "type": "object",
+          "description": "TikTok and Facebook community page preview configuration"
         },
         "updatedAt": {
           "type": "string",

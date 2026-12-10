@@ -254,6 +254,23 @@ export interface Dictionary {
       challenge_joined: string;
     };
   };
+  social: {
+    kicker: string;
+    title: string;
+    subtitle: string;
+    tiktokLabel: string;
+    facebookLabel: string;
+    openTiktokBtn: string;
+    openFacebookBtn: string;
+    previewBadge: string;
+    popupTitle: string;
+    popupSubtitle: string;
+    popupHint: string;
+    popupFollowBoth: string;
+    popupCopyHandle: string;
+    popupHandleCopied: string;
+    popupCloseBtn: string;
+  };
 }
 
 export const DICTIONARY: Record<Lang, Dictionary> = {
@@ -674,6 +691,25 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
         challenge_joined: '100 رائیڈز چیلنج میں شامل ہو گئے',
       },
     },
+    social: {
+      kicker: 'آفیشل ڈرائیور کمیونٹی چینلز',
+      title: 'ہمیں TikTok اور Facebook پر فالو کریں',
+      subtitle:
+        'روزانہ ڈرائیور بونس اپڈیٹس، 100 رائیڈز گفٹ ونرز اور آفس الرٹس دیکھنے کے لیے کسی بھی کارڈ پر کلک کریں۔',
+      tiktokLabel: 'ٹک ٹاک آفیشل پیج',
+      facebookLabel: 'فیس بُک آفیشل پیج',
+      openTiktokBtn: 'TikTok پیج کھولیں اور فالو کریں',
+      openFacebookBtn: 'Facebook پیج کھولیں اور لائیک کریں',
+      previewBadge: 'لائیو پیج پریویو',
+      popupTitle: 'ہمیں فالو کریں اور جڑے رہیں!',
+      popupSubtitle:
+        'آپ کا منتخب کردہ آفیشل پیج نئی ٹیب میں کھل رہا ہے — روزانہ گفٹ، بونس اور فوری مدد کے لیے Follow ضرور دبائیں۔',
+      popupHint: 'لاہور کے ہزاروں ڈرائیور پارٹنرز روزانہ ہماری اپڈیٹس دیکھتے ہیں۔',
+      popupFollowBoth: 'دونوں پیجز فالو کریں:',
+      popupCopyHandle: 'ہینڈل کاپی کریں',
+      popupHandleCopied: 'کاپی ہو گیا!',
+      popupCloseBtn: 'ٹھیک ہے، بند کریں',
+    },
   },
   roman: {
     dir: 'ltr',
@@ -1091,6 +1127,25 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
         topup_resolved: 'booked bank top-up setup',
         challenge_joined: 'joined the 100-Rides Challenge',
       },
+    },
+    social: {
+      kicker: 'Official Driver Community Channels',
+      title: 'TikTok aur Facebook par Humein Follow Karein',
+      subtitle:
+        'Daily bonus guides, 100-rides gift winners aur Lahore office alerts dekhne ke liye kisi bhi page preview par click karein.',
+      tiktokLabel: 'TikTok Official Page',
+      facebookLabel: 'Facebook Official Page',
+      openTiktokBtn: 'Open & Follow on TikTok',
+      openFacebookBtn: 'Open & Follow on Facebook',
+      previewBadge: 'Live Page Preview',
+      popupTitle: 'Follow Us & Stay Connected!',
+      popupSubtitle:
+        'Hamara official page open ho raha hai — daily driver bonus aur office updates miss na karne ke liye Follow zaroor dabaein!',
+      popupHint: 'Hazaron Lahore driver partners hamare official pages se juray hue hain.',
+      popupFollowBoth: 'Dono Official Pages:',
+      popupCopyHandle: 'Copy Handle',
+      popupHandleCopied: 'Copied!',
+      popupCloseBtn: 'Done / Close',
     },
   },
 };

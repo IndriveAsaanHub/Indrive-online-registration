@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { Dictionary, Lang } from '../i18n/dictionary';
+import { OfficeLocation, QrPortalSettings } from '../types';
 import { RevealSection } from './RevealSection';
 import { BrandLogo } from './BrandLogo';
 import { useToast } from './ToastProvider';
@@ -19,18 +20,8 @@ interface OfficesSectionProps {
   lang: Lang;
   t: Dictionary;
   whatsappNumber: string;
-}
-
-interface OfficeItem {
-  id: string;
-  name: string;
-  area: string;
-  address: string;
-  landmark: string;
-  timings: string;
-  gps: string;
-  phone: string;
-  mapsUrl: string;
+  offices: OfficeLocation[];
+  qrConfig: QrPortalSettings;
 }
 
 type QrMode = 'registration' | 'maps' | 'whatsapp';
@@ -39,12 +30,36 @@ export const OfficesSection: React.FC<OfficesSectionProps> = ({
   lang,
   t,
   whatsappNumber,
+  offices,
+  qrConfig,
 }) => {
-  const [activeOffice, setActiveOffice] = useState<OfficeItem | null>(null);
+  const [activeOffice, setActiveOffice] = useState<OfficeLocation | null>(null);
   const [qrMode, setQrMode] = useState<QrMode>('registration');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const { showToast } = useToast();
+
+  const displayedOffices = offices.length > 0 ? offices : t.offices.list;
+
+  const resolveTargetUrl = (office: OfficeLocation, mode: QrMode): string => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://asaanhub.pk';
+    const waUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
+      lang === 'ur'
+        ? `السلام علیکم! میں ${office.name} کے لیے معلومات چاہتا ہوں۔`
+        : `Assalam-o-Alaikum! Main ${office.name} ke liye maloomat chahta hun.`
+    )}`;
+    if (mode === 'maps') {
+      return office.mapsUrl || 'https://maps.google.com/?q=Lahore';
+    }
+    if (mode === 'whatsapp') {
+      return waUrl;
+    }
+    const perOfficeCustom = office.customQrUrl?.trim();
+    if (perOfficeCustom) return perOfficeCustom;
+    const defaultRegUrl = qrConfig.defaultRegistrationUrl?.trim();
+    if (defaultRegUrl) return defaultRegUrl;
+    return `${origin}/#hub-cards`;
+  };
 
   useEffect(() => {
     if (!activeOffice) {
@@ -54,20 +69,7 @@ export const OfficesSection: React.FC<OfficesSectionProps> = ({
 
     let cancelled = false;
     setQrDataUrl('');
-
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://asaanhub.pk';
-    const waUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
-      lang === 'ur'
-        ? `السلام علیکم! میں ${activeOffice.name} کے لیے معلومات چاہتا ہوں۔`
-        : `Assalam-o-Alaikum! Main ${activeOffice.name} ke liye maloomat chahta hun.`
-    )}`;
-
-    let targetUrl = origin + '/#hub-cards';
-    if (qrMode === 'maps') {
-      targetUrl = activeOffice.mapsUrl;
-    } else if (qrMode === 'whatsapp') {
-      targetUrl = waUrl;
-    }
+    const targetUrl = resolveTargetUrl(activeOffice, qrMode);
 
     import('qrcode')
       .then((QRCodeMod) => {
@@ -84,20 +86,11 @@ export const OfficesSection: React.FC<OfficesSectionProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeOffice, qrMode, whatsappNumber, lang]);
+  }, [activeOffice, qrMode, whatsappNumber, lang, qrConfig]);
 
   const handleCopyLink = () => {
     if (!activeOffice) return;
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://asaanhub.pk';
-    const waUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
-      `Assalam-o-Alaikum! Main ${activeOffice.name} ke liye maloomat chahta hun.`
-    )}`;
-    const targetUrl =
-      qrMode === 'maps'
-        ? activeOffice.mapsUrl
-        : qrMode === 'whatsapp'
-        ? waUrl
-        : origin + '/#hub-cards';
+    const targetUrl = resolveTargetUrl(activeOffice, qrMode);
 
     navigator.clipboard?.writeText(targetUrl).catch(() => {});
     setCopied(true);
@@ -105,11 +98,15 @@ export const OfficesSection: React.FC<OfficesSectionProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const showQrButtons = qrConfig.enabled && qrConfig.showOnOfficeCards;
+
   return (
-    <RevealSection id="offices" className="relative z-10 py-8 sm:py-12 pb-20">
+    <RevealSection id="offices" className="relative z-10 py-8 sm:py-12">
       <div className="max-w-6xl mx-auto px-3 sm:px-6 space-y-6">
         <div className="space-y-1">
-          <div className="text-xs font-bold text-[#141414]/65 dark:text-[#C0F11C]">{t.offices.kicker}</div>
+          <div className="text-xs font-bold text-[#141414]/65 dark:text-[#C0F11C]">
+            {displayedOffices.length === 2 ? t.offices.kicker : `${displayedOffices.length} Physical Offices`}
+          </div>
           <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#141414] dark:text-white">
             {t.offices.title}
           </h2>
@@ -117,7 +114,7 @@ export const OfficesSection: React.FC<OfficesSectionProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {t.offices.list.map((office) => {
+          {displayedOffices.map((office) => {
             const waUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
               lang === 'ur'
                 ? `السلام علیکم! میں ${office.name} وزٹ کرنا چاہتا ہوں۔`
@@ -148,17 +145,19 @@ export const OfficesSection: React.FC<OfficesSectionProps> = ({
                       </h3>
                     </div>
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveOffice(office);
-                          setQrMode('registration');
-                        }}
-                        title={t.offices.qrBtn}
-                        className="w-10 h-10 rounded-xl bg-[#141414] dark:bg-[#222222] hover:bg-[#242424] dark:hover:bg-[#2c2c2c] text-[#C0F11C] border border-transparent dark:border-[#C0F11C]/35 flex items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer"
-                      >
-                        <QrCode className="w-5 h-5" />
-                      </button>
+                      {showQrButtons && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveOffice(office);
+                            setQrMode('registration');
+                          }}
+                          title={t.offices.qrBtn}
+                          className="w-10 h-10 rounded-xl bg-[#141414] dark:bg-[#222222] hover:bg-[#242424] dark:hover:bg-[#2c2c2c] text-[#C0F11C] border border-transparent dark:border-[#C0F11C]/35 flex items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer"
+                        >
+                          <QrCode className="w-5 h-5" />
+                        </button>
+                      )}
                       <div className="w-10 h-10 rounded-xl bg-[#C0F11C] flex items-center justify-center text-[#141414] shrink-0">
                         <MapPin className="w-5 h-5" />
                       </div>

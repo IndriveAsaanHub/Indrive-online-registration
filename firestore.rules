@@ -74,11 +74,67 @@ service cloud.firestore {
         popups.customCities[0] is string;
     }
 
+    function isValidQrConfig(qr) {
+      return qr is map &&
+        qr.keys().hasAll(['enabled', 'showOnOfficeCards', 'defaultRegistrationUrl']) &&
+        qr.keys().hasOnly(['enabled', 'showOnOfficeCards', 'defaultRegistrationUrl', 'registrationLabel']) &&
+        qr.enabled is bool &&
+        qr.showOnOfficeCards is bool &&
+        qr.defaultRegistrationUrl is string && qr.defaultRegistrationUrl.size() <= 400 &&
+        (!qr.keys().hasAny(['registrationLabel']) || (qr.registrationLabel is string && qr.registrationLabel.size() <= 100));
+    }
+
+    function isValidSocialPageItem(item) {
+      return item is map &&
+        item.keys().hasAll(['enabled', 'pageName', 'handle', 'url', 'tagline', 'followersText', 'highlightText']) &&
+        item.keys().hasOnly(['enabled', 'pageName', 'handle', 'url', 'tagline', 'followersText', 'highlightText']) &&
+        item.enabled is bool &&
+        item.pageName is string && item.pageName.size() >= 1 && item.pageName.size() <= 80 &&
+        item.handle is string && item.handle.size() >= 1 && item.handle.size() <= 80 &&
+        item.url is string && item.url.size() >= 1 && item.url.size() <= 400 &&
+        item.tagline is string && item.tagline.size() <= 240 &&
+        item.followersText is string && item.followersText.size() <= 80 &&
+        item.highlightText is string && item.highlightText.size() <= 80;
+    }
+
+    function isValidSocialPages(social) {
+      return social is map &&
+        social.keys().hasAll(['tiktok', 'facebook']) &&
+        social.keys().hasOnly(['tiktok', 'facebook']) &&
+        isValidSocialPageItem(social.tiktok) &&
+        isValidSocialPageItem(social.facebook);
+    }
+
+    function isValidOfficeItem(office) {
+      return office is map &&
+        office.keys().hasAll(['id', 'name', 'area', 'address', 'landmark', 'timings', 'gps', 'phone', 'mapsUrl']) &&
+        office.keys().hasOnly(['id', 'name', 'area', 'address', 'landmark', 'timings', 'gps', 'phone', 'mapsUrl', 'customQrUrl']) &&
+        office.id is string && office.id.size() >= 1 && office.id.size() <= 60 &&
+        office.name is string && office.name.size() >= 1 && office.name.size() <= 100 &&
+        office.area is string && office.area.size() <= 100 &&
+        office.address is string && office.address.size() >= 1 && office.address.size() <= 240 &&
+        office.landmark is string && office.landmark.size() <= 140 &&
+        office.timings is string && office.timings.size() <= 100 &&
+        office.gps is string && office.gps.size() <= 60 &&
+        office.phone is string && office.phone.size() <= 30 &&
+        office.mapsUrl is string && office.mapsUrl.size() <= 400 &&
+        (!office.keys().hasAny(['customQrUrl']) || (office.customQrUrl is string && office.customQrUrl.size() <= 400));
+    }
+
+    function isValidOfficesList(offices) {
+      return offices is list &&
+        offices.size() <= 20 &&
+        (offices.size() == 0 || isValidOfficeItem(offices[0]));
+    }
+
     function isValidPublicConfig(data) {
       return data.keys().hasAll(['whatsappNumber', 'activityPopups', 'updatedAt']) &&
-        data.keys().hasOnly(['whatsappNumber', 'activityPopups', 'updatedAt']) &&
+        data.keys().hasOnly(['whatsappNumber', 'activityPopups', 'offices', 'qrConfig', 'socialPages', 'updatedAt']) &&
         data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 &&
         isValidPopupConfig(data.activityPopups) &&
+        (!data.keys().hasAny(['offices']) || isValidOfficesList(data.offices)) &&
+        (!data.keys().hasAny(['qrConfig']) || isValidQrConfig(data.qrConfig)) &&
+        (!data.keys().hasAny(['socialPages']) || isValidSocialPages(data.socialPages)) &&
         data.updatedAt is timestamp;
     }
 

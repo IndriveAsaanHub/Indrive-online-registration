@@ -46,10 +46,48 @@ export interface ActivityPopupSettings {
   customCities: string[];
 }
 
+export interface OfficeLocation {
+  id: string;
+  name: string;
+  area: string;
+  address: string;
+  landmark: string;
+  timings: string;
+  gps: string;
+  phone: string;
+  mapsUrl: string;
+  customQrUrl?: string;
+}
+
+export interface QrPortalSettings {
+  enabled: boolean;
+  showOnOfficeCards: boolean;
+  defaultRegistrationUrl: string;
+  registrationLabel?: string;
+}
+
+export interface SocialPageItem {
+  enabled: boolean;
+  pageName: string;
+  handle: string;
+  url: string;
+  tagline: string;
+  followersText: string;
+  highlightText: string;
+}
+
+export interface SocialPagesSettings {
+  tiktok: SocialPageItem;
+  facebook: SocialPageItem;
+}
+
 export interface OverviewResponse {
   whatsappNumber: string;
   hasSheetConfigured: boolean;
   activityPopupSettings: ActivityPopupSettings;
+  offices?: OfficeLocation[];
+  qrConfig?: QrPortalSettings;
+  socialPages?: SocialPagesSettings;
   topDrivers: TopDriverItem[];
   refreshParticipants: PublicChallengeParticipant[];
   counts: {

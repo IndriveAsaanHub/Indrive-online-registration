@@ -20,12 +20,14 @@ interface HubCardsSectionProps {
   lang: Lang;
   t: Dictionary;
   whatsappNumber: string;
+  officeNames?: string[];
 }
 
 export const HubCardsSection: React.FC<HubCardsSectionProps> = ({
   lang,
   t,
   whatsappNumber,
+  officeNames,
 }) => {
   // Portrait Card 1: Registration State
   const [fullName, setFullName] = useState('');
@@ -52,11 +54,14 @@ export const HubCardsSection: React.FC<HubCardsSectionProps> = ({
   const [unblockSubmitting, setUnblockSubmitting] = useState(false);
   const [unblockTicketId, setUnblockTicketId] = useState('');
 
+  const availableTopupOffices =
+    officeNames && officeNames.length > 0 ? officeNames : t.hub.topupCard.offices;
+
   // Landscape Card 3: Top-Up Resolver State
   const [topupOpen, setTopupOpen] = useState(false);
   const [topupName, setTopupName] = useState('');
   const [topupPhone, setTopupPhone] = useState('');
-  const [topupOffice, setTopupOffice] = useState(t.hub.topupCard.offices[0]);
+  const [topupOffice, setTopupOffice] = useState(availableTopupOffices[0]);
   const [topupIssue, setTopupIssue] = useState('');
   const [topupError, setTopupError] = useState('');
   const [topupSubmitting, setTopupSubmitting] = useState(false);
@@ -820,11 +825,15 @@ export const HubCardsSection: React.FC<HubCardsSectionProps> = ({
                       {t.hub.topupCard.officeLabel}
                     </label>
                     <select
-                      value={topupOffice}
+                      value={
+                        availableTopupOffices.includes(topupOffice)
+                          ? topupOffice
+                          : availableTopupOffices[0]
+                      }
                       onChange={(e) => setTopupOffice(e.target.value)}
                       className="w-full min-w-0 min-h-[44px] px-3.5 rounded-xl bg-white border border-[#141414]/15 text-sm text-[#141414]"
                     >
-                      {t.hub.topupCard.offices.map((o) => (
+                      {availableTopupOffices.map((o) => (
                         <option key={o} value={o}>
                           {o}
                         </option>

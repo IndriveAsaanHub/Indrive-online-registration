@@ -31,10 +31,18 @@ import type {
   ActivityPopupSettings,
   ChallengeStatus,
   LicenseType,
+  OfficeLocation,
   PublicChallengeParticipant,
+  QrPortalSettings,
+  SocialPagesSettings,
   TopDriverItem,
   VehicleType,
 } from './types';
+import {
+  DEFAULT_OFFICES,
+  DEFAULT_QR_SETTINGS,
+  DEFAULT_SOCIAL_PAGES,
+} from './data/staticFallback';
 
 export const OWNER_ADMIN_EMAIL = 'salaarmirza27@gmail.com';
 
@@ -382,6 +390,95 @@ export async function deleteDriverFromFirestore(driverId: string): Promise<void>
 export interface PortalPublicConfigData {
   whatsappNumber: string;
   activityPopups: ActivityPopupSettings;
+  offices?: OfficeLocation[];
+  qrConfig?: QrPortalSettings;
+  socialPages?: SocialPagesSettings;
+}
+
+function sanitizeOfficesInput(raw: unknown): OfficeLocation[] {
+  if (!Array.isArray(raw)) return DEFAULT_OFFICES;
+  const cleaned = raw
+    .slice(0, 20)
+    .map((item, idx): OfficeLocation | null => {
+      if (!item || typeof item !== 'object') return null;
+      const o = item as Record<string, unknown>;
+      const name = String(o.name || '').trim().slice(0, 100);
+      const address = String(o.address || '').trim().slice(0, 240);
+      if (!name || !address) return null;
+      const cleanId =
+        String(o.id || `office-${idx + 1}`)
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '-')
+          .slice(0, 60) || `office-${idx + 1}`;
+      return {
+        id: cleanId,
+        name,
+        area: String(o.area || '').trim().slice(0, 100),
+        address,
+        landmark: String(o.landmark || '').trim().slice(0, 140),
+        timings: String(o.timings || 'Mon – Sat · 10:00 AM – 7:00 PM').trim().slice(0, 100),
+        gps: String(o.gps || '').trim().slice(0, 60),
+        phone: String(o.phone || '+923001234567').trim().slice(0, 30),
+        mapsUrl: String(o.mapsUrl || 'https://maps.google.com/?q=Lahore').trim().slice(0, 400),
+        customQrUrl: String(o.customQrUrl || '').trim().slice(0, 400),
+      };
+    })
+    .filter((item): item is OfficeLocation => item !== null);
+  return cleaned.length > 0 ? cleaned : DEFAULT_OFFICES;
+}
+
+function sanitizeQrConfigInput(raw: unknown): QrPortalSettings {
+  if (!raw || typeof raw !== 'object') return DEFAULT_QR_SETTINGS;
+  const obj = raw as Record<string, unknown>;
+  return {
+    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_QR_SETTINGS.enabled,
+    showOnOfficeCards:
+      typeof obj.showOnOfficeCards === 'boolean'
+        ? obj.showOnOfficeCards
+        : DEFAULT_QR_SETTINGS.showOnOfficeCards,
+    defaultRegistrationUrl: String(
+      obj.defaultRegistrationUrl ?? DEFAULT_QR_SETTINGS.defaultRegistrationUrl
+    )
+      .trim()
+      .slice(0, 400),
+    registrationLabel: String(
+      obj.registrationLabel ?? DEFAULT_QR_SETTINGS.registrationLabel ?? 'Direct Registration QR'
+    )
+      .trim()
+      .slice(0, 100),
+  };
+}
+
+function sanitizeSocialPagesInput(raw: unknown): SocialPagesSettings {
+  if (!raw || typeof raw !== 'object') return DEFAULT_SOCIAL_PAGES;
+  const obj = raw as Record<string, unknown>;
+  const sanitizeOne = (src: unknown, fallback: SocialPagesSettings['tiktok']) => {
+    if (!src || typeof src !== 'object') return fallback;
+    const s = src as Record<string, unknown>;
+    return {
+      enabled: typeof s.enabled === 'boolean' ? s.enabled : fallback.enabled,
+      pageName: (String(s.pageName || '').trim() || fallback.pageName).slice(0, 80),
+      handle: (String(s.handle || '').trim() || fallback.handle).slice(0, 80),
+      url: (String(s.url || '').trim() || fallback.url).slice(0, 400),
+      tagline: String(s.tagline ?? fallback.tagline).trim().slice(0, 240),
+      followersText: String(s.followersText ?? fallback.followersText).trim().slice(0, 80),
+      highlightText: String(s.highlightText ?? fallback.highlightText).trim().slice(0, 80),
+    };
+  };
+  return {
+    tiktok: sanitizeOne(obj.tiktok, DEFAULT_SOCIAL_PAGES.tiktok),
+    facebook: sanitizeOne(obj.facebook, DEFAULT_SOCIAL_PAGES.facebook),
+  };
+}
+
+function mapPortalPublicDoc(data: Record<string, unknown>): PortalPublicConfigData {
+  return {
+    whatsappNumber: String(data.whatsappNumber || '923001234567'),
+    activityPopups: data.activityPopups as ActivityPopupSettings,
+    offices: data.offices ? sanitizeOfficesInput(data.offices) : undefined,
+    qrConfig: data.qrConfig ? sanitizeQrConfigInput(data.qrConfig) : undefined,
+    socialPages: data.socialPages ? sanitizeSocialPagesInput(data.socialPages) : undefined,
+  };
 }
 
 export async function fetchPortalPublicConfig(): Promise<PortalPublicConfigData | null> {
@@ -389,11 +486,7 @@ export async function fetchPortalPublicConfig(): Promise<PortalPublicConfigData 
   try {
     const snap = await getDoc(doc(dbInstance, 'portal_config', 'public'));
     if (!snap.exists()) return null;
-    const data = snap.data();
-    return {
-      whatsappNumber: String(data.whatsappNumber || '923001234567'),
-      activityPopups: data.activityPopups as ActivityPopupSettings,
-    };
+    return mapPortalPublicDoc(snap.data() as Record<string, unknown>);
   } catch {
     return null;
   }
@@ -408,11 +501,7 @@ export function subscribeToPortalPublicConfig(
       doc(dbInstance, 'portal_config', 'public'),
       (snap) => {
         if (!snap.exists()) return;
-        const data = snap.data();
-        onData({
-          whatsappNumber: String(data.whatsappNumber || '923001234567'),
-          activityPopups: data.activityPopups as ActivityPopupSettings,
-        });
+        onData(mapPortalPublicDoc(snap.data() as Record<string, unknown>));
       },
       () => {
         // Ignore transient offline errors; initial fallback stays active
@@ -425,7 +514,12 @@ export function subscribeToPortalPublicConfig(
 
 export async function savePortalPublicConfig(
   whatsappNumber: string,
-  activityPopups: ActivityPopupSettings
+  activityPopups: ActivityPopupSettings,
+  extras?: {
+    offices?: OfficeLocation[];
+    qrConfig?: QrPortalSettings;
+    socialPages?: SocialPagesSettings;
+  }
 ): Promise<void> {
   if (!dbInstance) throw new Error('Firestore not initialized');
   const cleanWa = whatsappNumber.replace(/[^0-9]/g, '').slice(0, 20);
@@ -439,6 +533,34 @@ export async function savePortalPublicConfig(
     .filter(Boolean)
     .slice(0, 50);
 
+  let currentExisting: PortalPublicConfigData | null = null;
+  if (!extras?.offices || !extras?.qrConfig || !extras?.socialPages) {
+    currentExisting = await fetchPortalPublicConfig().catch(() => null);
+  }
+
+  const officesToSave = sanitizeOfficesInput(
+    extras?.offices ?? currentExisting?.offices ?? DEFAULT_OFFICES
+  ).map((o) => ({
+    id: o.id,
+    name: o.name,
+    area: o.area,
+    address: o.address,
+    landmark: o.landmark,
+    timings: o.timings,
+    gps: o.gps,
+    phone: o.phone,
+    mapsUrl: o.mapsUrl,
+    customQrUrl: o.customQrUrl || '',
+  }));
+
+  const qrToSave = sanitizeQrConfigInput(
+    extras?.qrConfig ?? currentExisting?.qrConfig ?? DEFAULT_QR_SETTINGS
+  );
+
+  const socialToSave = sanitizeSocialPagesInput(
+    extras?.socialPages ?? currentExisting?.socialPages ?? DEFAULT_SOCIAL_PAGES
+  );
+
   try {
     await setDoc(doc(dbInstance, 'portal_config', 'public'), {
       whatsappNumber: safeWa,
@@ -450,6 +572,14 @@ export async function savePortalPublicConfig(
         customNames: names.length > 0 ? names : ['Ahmad'],
         customCities: cities.length > 0 ? cities : ['Lahore'],
       },
+      offices: officesToSave,
+      qrConfig: {
+        enabled: qrToSave.enabled,
+        showOnOfficeCards: qrToSave.showOnOfficeCards,
+        defaultRegistrationUrl: qrToSave.defaultRegistrationUrl,
+        registrationLabel: qrToSave.registrationLabel || 'Direct Registration & Office QR',
+      },
+      socialPages: socialToSave,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

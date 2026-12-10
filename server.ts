@@ -118,11 +118,49 @@ interface AdminSecurityState {
   recoveryCodeHashes: string[];
 }
 
+interface OfficeLocation {
+  id: string;
+  name: string;
+  area: string;
+  address: string;
+  landmark: string;
+  timings: string;
+  gps: string;
+  phone: string;
+  mapsUrl: string;
+  customQrUrl?: string;
+}
+
+interface QrPortalSettings {
+  enabled: boolean;
+  showOnOfficeCards: boolean;
+  defaultRegistrationUrl: string;
+  registrationLabel?: string;
+}
+
+interface SocialPageItem {
+  enabled: boolean;
+  pageName: string;
+  handle: string;
+  url: string;
+  tagline: string;
+  followersText: string;
+  highlightText: string;
+}
+
+interface SocialPagesSettings {
+  tiktok: SocialPageItem;
+  facebook: SocialPageItem;
+}
+
 interface VaultSettings {
   whatsappNumber: string;
   spreadsheetId: string;
   formWebhookUrl: string;
   activityPopups: ActivityPopupSettings;
+  offices: OfficeLocation[];
+  qrConfig: QrPortalSettings;
+  socialPages: SocialPagesSettings;
 }
 
 const VALID_ACTIVITY_TYPES: ActivityEventType[] = [
@@ -204,6 +242,137 @@ function sanitizeActivityPopups(raw: unknown, fallback: ActivityPopupSettings): 
     enabledTypes: enabledTypes.length > 0 ? enabledTypes : fallback.enabledTypes,
     customNames: sanitizeList(obj.customNames, DEFAULT_ACTIVITY_POPUPS.customNames, 40),
     customCities: sanitizeList(obj.customCities, DEFAULT_ACTIVITY_POPUPS.customCities, 30),
+  };
+}
+
+const DEFAULT_OFFICES_CONFIG: OfficeLocation[] = [
+  {
+    id: 'daroghawala',
+    name: 'Daroghawala Hub (East Lahore)',
+    area: 'Daroghawala Chowk, GT Road',
+    address: 'Shop 14, Al-Makkah Plaza, Main GT Road Daroghawala Chowk, Lahore',
+    landmark: 'Near Orange Line Salamatpura Station',
+    timings: 'Mon – Sat · 10:00 AM – 7:00 PM',
+    gps: '31.5916, 74.4052',
+    phone: '+923001234567',
+    mapsUrl: 'https://maps.google.com/?q=31.5916,74.4052',
+    customQrUrl: '',
+  },
+  {
+    id: 'thokar',
+    name: 'Thokar / Johar Town Hub (South Lahore)',
+    area: 'Thokar Niaz Baig / Johar Town',
+    address: 'Office 203, 2nd Floor, Al-Madina Arcade, Canal Bank Road Thokar, Lahore',
+    landmark: 'Near Thokar Flyover & EME Society',
+    timings: 'Mon – Sat · 10:00 AM – 7:00 PM',
+    gps: '31.4815, 74.2818',
+    phone: '+923001234567',
+    mapsUrl: 'https://maps.google.com/?q=31.4815,74.2818',
+    customQrUrl: '',
+  },
+];
+
+const DEFAULT_QR_CONFIG: QrPortalSettings = {
+  enabled: true,
+  showOnOfficeCards: true,
+  defaultRegistrationUrl: 'https://indriveasaanhub.github.io/Indrive-online-registration/#hub-cards',
+  registrationLabel: 'Direct Registration & Office QR',
+};
+
+const DEFAULT_SOCIAL_PAGES_CONFIG: SocialPagesSettings = {
+  tiktok: {
+    enabled: true,
+    pageName: 'inDrive AsaanHub Official',
+    handle: '@indrive.asaanhub',
+    url: 'https://www.tiktok.com/@indrive.asaanhub',
+    tagline:
+      'Daily driver bonus guides, 100-rides winners, aur instant registration tutorials dekhne ke liye TikTok par follow karein.',
+    followersText: '12.4K+ Drivers & Followers',
+    highlightText: 'Daily Bonus & App Guide Videos',
+  },
+  facebook: {
+    enabled: true,
+    pageName: 'inDrive AsaanHub Lahore',
+    handle: 'inDrive AsaanHub',
+    url: 'https://www.facebook.com/inDriveAsaanHub',
+    tagline:
+      'Lahore office timings, ID unblock announcements, aur daily driver support updates ke liye hamara Facebook page like & follow karein.',
+    followersText: '18.5K+ Driver Community',
+    highlightText: 'Live Office Updates & Alerts',
+  },
+};
+
+function sanitizeOffices(raw: unknown, fallback: OfficeLocation[]): OfficeLocation[] {
+  if (!Array.isArray(raw)) return fallback;
+  const cleaned = raw
+    .slice(0, 20)
+    .map((item, idx): OfficeLocation | null => {
+      if (!item || typeof item !== 'object') return null;
+      const o = item as Record<string, unknown>;
+      const name = String(o.name || '').trim().slice(0, 100);
+      const address = String(o.address || '').trim().slice(0, 240);
+      if (!name || !address) return null;
+      const id =
+        String(o.id || `office-${idx + 1}`)
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '-')
+          .slice(0, 60) || `office-${idx + 1}`;
+      return {
+        id,
+        name,
+        area: String(o.area || '').trim().slice(0, 100),
+        address,
+        landmark: String(o.landmark || '').trim().slice(0, 140),
+        timings: String(o.timings || 'Mon – Sat · 10:00 AM – 7:00 PM').trim().slice(0, 100),
+        gps: String(o.gps || '').trim().slice(0, 60),
+        phone: String(o.phone || '+923001234567').trim().slice(0, 30),
+        mapsUrl: String(o.mapsUrl || 'https://maps.google.com/?q=Lahore').trim().slice(0, 400),
+        customQrUrl: String(o.customQrUrl || '').trim().slice(0, 400),
+      };
+    })
+    .filter((o): o is OfficeLocation => o !== null);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+function sanitizeQrConfig(raw: unknown, fallback: QrPortalSettings): QrPortalSettings {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Record<string, unknown>;
+  return {
+    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : fallback.enabled,
+    showOnOfficeCards:
+      typeof obj.showOnOfficeCards === 'boolean'
+        ? obj.showOnOfficeCards
+        : fallback.showOnOfficeCards,
+    defaultRegistrationUrl: String(
+      obj.defaultRegistrationUrl ?? fallback.defaultRegistrationUrl
+    )
+      .trim()
+      .slice(0, 400),
+    registrationLabel: String(obj.registrationLabel ?? fallback.registrationLabel ?? '')
+      .trim()
+      .slice(0, 100),
+  };
+}
+
+function sanitizeSocialPages(raw: unknown, fallback: SocialPagesSettings): SocialPagesSettings {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Record<string, unknown>;
+  const sanitizeOne = (src: unknown, base: SocialPageItem): SocialPageItem => {
+    if (!src || typeof src !== 'object') return base;
+    const s = src as Record<string, unknown>;
+    return {
+      enabled: typeof s.enabled === 'boolean' ? s.enabled : base.enabled,
+      pageName: (String(s.pageName || '').trim() || base.pageName).slice(0, 80),
+      handle: (String(s.handle || '').trim() || base.handle).slice(0, 80),
+      url: (String(s.url || '').trim() || base.url).slice(0, 400),
+      tagline: String(s.tagline ?? base.tagline).trim().slice(0, 240),
+      followersText: String(s.followersText ?? base.followersText).trim().slice(0, 80),
+      highlightText: String(s.highlightText ?? base.highlightText).trim().slice(0, 80),
+    };
+  };
+  return {
+    tiktok: sanitizeOne(obj.tiktok, fallback.tiktok),
+    facebook: sanitizeOne(obj.facebook, fallback.facebook),
   };
 }
 
@@ -555,6 +724,9 @@ function createInitialStore(): VaultStore {
       spreadsheetId: '',
       formWebhookUrl: '',
       activityPopups: { ...DEFAULT_ACTIVITY_POPUPS },
+      offices: [...DEFAULT_OFFICES_CONFIG],
+      qrConfig: { ...DEFAULT_QR_CONFIG },
+      socialPages: { ...DEFAULT_SOCIAL_PAGES_CONFIG },
     },
     adminSecurity: {
       claimed: false,
@@ -587,11 +759,20 @@ function loadStore(): VaultStore {
         spreadsheetId: '',
         formWebhookUrl: '',
         activityPopups: { ...DEFAULT_ACTIVITY_POPUPS },
+        offices: [...DEFAULT_OFFICES_CONFIG],
+        qrConfig: { ...DEFAULT_QR_CONFIG },
+        socialPages: { ...DEFAULT_SOCIAL_PAGES_CONFIG },
       };
     } else {
       parsed.settings.activityPopups = sanitizeActivityPopups(
         parsed.settings.activityPopups,
         DEFAULT_ACTIVITY_POPUPS
+      );
+      parsed.settings.offices = sanitizeOffices(parsed.settings.offices, DEFAULT_OFFICES_CONFIG);
+      parsed.settings.qrConfig = sanitizeQrConfig(parsed.settings.qrConfig, DEFAULT_QR_CONFIG);
+      parsed.settings.socialPages = sanitizeSocialPages(
+        parsed.settings.socialPages,
+        DEFAULT_SOCIAL_PAGES_CONFIG
       );
     }
     return parsed;
@@ -1082,6 +1263,9 @@ ${topList}
       whatsappNumber: store.settings.whatsappNumber,
       hasSheetConfigured: Boolean(store.settings.spreadsheetId),
       activityPopupSettings: store.settings.activityPopups,
+      offices: store.settings.offices,
+      qrConfig: store.settings.qrConfig,
+      socialPages: store.settings.socialPages,
       topDrivers: [...store.topDrivers].sort((a, b) => a.rank - b.rank).slice(0, 10),
       refreshParticipants: store.refreshParticipants.slice(0, 8).map((p) => ({
         id: p.id,
@@ -1751,6 +1935,9 @@ ${topList}
             spreadsheetId: '',
             formWebhookUrl: '',
             activityPopups: store.settings.activityPopups,
+            offices: store.settings.offices,
+            qrConfig: store.settings.qrConfig,
+            socialPages: store.settings.socialPages,
           },
       staffAccounts: has('manage_team')
         ? store.staffAccounts.map((s) => ({
@@ -1863,6 +2050,18 @@ ${topList}
       store.settings.activityPopups = sanitizeActivityPopups(
         body.activityPopups,
         store.settings.activityPopups
+      );
+    }
+    if (body.offices !== undefined) {
+      store.settings.offices = sanitizeOffices(body.offices, store.settings.offices);
+    }
+    if (body.qrConfig !== undefined) {
+      store.settings.qrConfig = sanitizeQrConfig(body.qrConfig, store.settings.qrConfig);
+    }
+    if (body.socialPages !== undefined) {
+      store.settings.socialPages = sanitizeSocialPages(
+        body.socialPages,
+        store.settings.socialPages
       );
     }
     saveStore(store);

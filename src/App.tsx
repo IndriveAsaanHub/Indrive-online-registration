@@ -1,7 +1,15 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { DICTIONARY, Lang } from './i18n/dictionary';
-import { ActivityPopupSettings, OverviewResponse, PublicChallengeParticipant, TopDriverItem } from './types';
+import {
+  ActivityPopupSettings,
+  OfficeLocation,
+  OverviewResponse,
+  PublicChallengeParticipant,
+  QrPortalSettings,
+  SocialPagesSettings,
+  TopDriverItem,
+} from './types';
 import { ScrollMotionBackdrop } from './components/ScrollMotionBackdrop';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
@@ -11,12 +19,16 @@ import { RefreshChallengeSection } from './components/RefreshChallengeSection';
 import { TopDriversSection } from './components/TopDriversSection';
 import { DriverFaqSection } from './components/DriverFaqSection';
 import { OfficesSection } from './components/OfficesSection';
+import { SocialCommunitySection } from './components/SocialCommunitySection';
 import { Footer } from './components/Footer';
 import { WhatsAppSupportBubble } from './components/WhatsAppSupportBubble';
 import { ToastProvider } from './components/ToastProvider';
 import { DEFAULT_POPUP_SETTINGS, LiveActivityPopup } from './components/LiveActivityPopup';
 import { useSeoMetadata } from './hooks/useSeoMetadata';
 import {
+  DEFAULT_OFFICES,
+  DEFAULT_QR_SETTINGS,
+  DEFAULT_SOCIAL_PAGES,
   STATIC_FALLBACK_PARTICIPANTS,
   STATIC_FALLBACK_TOP_DRIVERS,
 } from './data/staticFallback';
@@ -34,6 +46,9 @@ export default function App() {
   const [whatsappNumber, setWhatsappNumber] = useState('923001234567');
   const [activityPopupSettings, setActivityPopupSettings] =
     useState<ActivityPopupSettings>(DEFAULT_POPUP_SETTINGS);
+  const [offices, setOffices] = useState<OfficeLocation[]>(DEFAULT_OFFICES);
+  const [qrConfig, setQrConfig] = useState<QrPortalSettings>(DEFAULT_QR_SETTINGS);
+  const [socialPages, setSocialPages] = useState<SocialPagesSettings>(DEFAULT_SOCIAL_PAGES);
   const [topDrivers, setTopDrivers] = useState<TopDriverItem[]>(STATIC_FALLBACK_TOP_DRIVERS);
   const [challengeParticipants, setChallengeParticipants] = useState<
     PublicChallengeParticipant[]
@@ -70,6 +85,9 @@ export default function App() {
         firebasePublicSyncedRef.current = true;
         if (pubCfg.whatsappNumber) setWhatsappNumber(pubCfg.whatsappNumber);
         if (pubCfg.activityPopups) setActivityPopupSettings(pubCfg.activityPopups);
+        if (pubCfg.offices && pubCfg.offices.length > 0) setOffices(pubCfg.offices);
+        if (pubCfg.qrConfig) setQrConfig(pubCfg.qrConfig);
+        if (pubCfg.socialPages) setSocialPages(pubCfg.socialPages);
       }
       if (participants.length > 0) {
         firebaseChallengeSyncedRef.current = true;
@@ -109,6 +127,9 @@ export default function App() {
         if (data.activityPopupSettings) {
           setActivityPopupSettings(data.activityPopupSettings);
         }
+        if (data.offices && data.offices.length > 0) setOffices(data.offices);
+        if (data.qrConfig) setQrConfig(data.qrConfig);
+        if (data.socialPages) setSocialPages(data.socialPages);
       }
       if (
         Array.isArray(data.refreshParticipants) &&
@@ -149,6 +170,9 @@ export default function App() {
           if (data.activityPopupSettings) {
             setActivityPopupSettings(data.activityPopupSettings);
           }
+          if (data.offices && data.offices.length > 0) setOffices(data.offices);
+          if (data.qrConfig) setQrConfig(data.qrConfig);
+          if (data.socialPages) setSocialPages(data.socialPages);
         }
         if (
           Array.isArray(data.refreshParticipants) &&
@@ -193,6 +217,9 @@ export default function App() {
             firebasePublicSyncedRef.current = true;
             if (pubCfg.whatsappNumber) setWhatsappNumber(pubCfg.whatsappNumber);
             if (pubCfg.activityPopups) setActivityPopupSettings(pubCfg.activityPopups);
+            if (pubCfg.offices && pubCfg.offices.length > 0) setOffices(pubCfg.offices);
+            if (pubCfg.qrConfig) setQrConfig(pubCfg.qrConfig);
+            if (pubCfg.socialPages) setSocialPages(pubCfg.socialPages);
           });
 
           unsubDrivers = subscribeToTopDrivers(
@@ -265,7 +292,12 @@ export default function App() {
 
             <TrustAndTrackerSection t={t} />
 
-            <HubCardsSection lang={lang} t={t} whatsappNumber={whatsappNumber} />
+            <HubCardsSection
+              lang={lang}
+              t={t}
+              whatsappNumber={whatsappNumber}
+              officeNames={offices.map((o) => o.name)}
+            />
 
             <RefreshChallengeSection
               lang={lang}
@@ -281,7 +313,15 @@ export default function App() {
 
             <DriverFaqSection lang={lang} t={t} whatsappNumber={whatsappNumber} />
 
-            <OfficesSection lang={lang} t={t} whatsappNumber={whatsappNumber} />
+            <OfficesSection
+              lang={lang}
+              t={t}
+              whatsappNumber={whatsappNumber}
+              offices={offices}
+              qrConfig={qrConfig}
+            />
+
+            <SocialCommunitySection t={t} socialPages={socialPages} />
           </main>
 
           <Footer t={t} isDarkMode={isDarkMode} />

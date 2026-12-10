@@ -3,12 +3,16 @@ import {
   BellRing,
   Check,
   Copy,
+  Download,
   FileSpreadsheet,
   KeyRound,
   Lock,
   LogOut,
+  MapPin,
   Plus,
+  QrCode,
   RefreshCw,
+  Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -42,6 +46,9 @@ import {
   verifyAdminAccess,
 } from '../firebase';
 import {
+  DEFAULT_OFFICES,
+  DEFAULT_QR_SETTINGS,
+  DEFAULT_SOCIAL_PAGES,
   STATIC_FALLBACK_PARTICIPANTS,
   STATIC_FALLBACK_TOP_DRIVERS,
 } from '../data/staticFallback';
@@ -51,6 +58,9 @@ import {
   AdminPermission,
   ChallengeStatus,
   DriverLevel,
+  OfficeLocation,
+  QrPortalSettings,
+  SocialPagesSettings,
   TopDriverItem,
   VehicleType,
 } from '../types';
@@ -74,6 +84,7 @@ type AdminTab =
   | 'challenge'
   | 'tickets'
   | 'popups'
+  | 'locations'
   | 'sheets'
   | 'staff'
   | 'security';
@@ -265,7 +276,65 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   );
   const [popupSaving, setPopupSaving] = useState(false);
 
+  // Locations, QR Codes & Social Pages Settings State
+  const [officesDraft, setOfficesDraft] = useState<OfficeLocation[]>(DEFAULT_OFFICES);
+  const [qrConfigDraft, setQrConfigDraft] = useState<QrPortalSettings>(DEFAULT_QR_SETTINGS);
+  const [socialPagesDraft, setSocialPagesDraft] =
+    useState<SocialPagesSettings>(DEFAULT_SOCIAL_PAGES);
+  const [locationsSaving, setLocationsSaving] = useState(false);
+  const [adminQrTargetKey, setAdminQrTargetKey] = useState<string>('default');
+  const [adminQrMode, setAdminQrMode] = useState<'registration' | 'maps' | 'whatsapp'>(
+    'registration'
+  );
+  const [adminQrDataUrl, setAdminQrDataUrl] = useState<string>('');
+
   const { showToast } = useToast();
+
+  const resolveAdminPreviewUrl = (): string => {
+    const selectedOffice = officesDraft.find((o) => o.id === adminQrTargetKey) || officesDraft[0];
+    if (adminQrTargetKey === 'default' || !selectedOffice) {
+      return (
+        qrConfigDraft.defaultRegistrationUrl.trim() ||
+        'https://indriveasaanhub.github.io/Indrive-online-registration/#hub-cards'
+      );
+    }
+    if (adminQrMode === 'maps') {
+      return selectedOffice.mapsUrl || 'https://maps.google.com/?q=Lahore';
+    }
+    if (adminQrMode === 'whatsapp') {
+      const cleanWa = whatsappSetting.replace(/[^0-9]/g, '') || '923001234567';
+      return `https://wa.me/${cleanWa}?text=${encodeURIComponent(
+        `Assalam-o-Alaikum! Main ${selectedOffice.name} visit karna chahta hun.`
+      )}`;
+    }
+    return (
+      selectedOffice.customQrUrl?.trim() ||
+      qrConfigDraft.defaultRegistrationUrl.trim() ||
+      'https://indriveasaanhub.github.io/Indrive-online-registration/#hub-cards'
+    );
+  };
+
+  useEffect(() => {
+    if (!open || activeTab !== 'locations') {
+      return;
+    }
+    let cancelled = false;
+    const url = resolveAdminPreviewUrl();
+    import('qrcode')
+      .then((QRCodeMod) => {
+        const QRCode = QRCodeMod.default ?? QRCodeMod;
+        return QRCode.toDataURL(url, { width: 220, margin: 2 });
+      })
+      .then((dataUrl) => {
+        if (!cancelled) setAdminQrDataUrl(dataUrl || '');
+      })
+      .catch(() => {
+        if (!cancelled) setAdminQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeTab, adminQrTargetKey, adminQrMode, officesDraft, qrConfigDraft, whatsappSetting]);
 
   useEffect(() => {
     const unsub = initGoogleAuth(
@@ -368,6 +437,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       if (pubCfg) {
         setWhatsappSetting(pubCfg.whatsappNumber || '923001234567');
         applyPopupSettingsToForm(pubCfg.activityPopups);
+        if (pubCfg.offices && pubCfg.offices.length > 0) setOfficesDraft(pubCfg.offices);
+        if (pubCfg.qrConfig) setQrConfigDraft(pubCfg.qrConfig);
+        if (pubCfg.socialPages) setSocialPagesDraft(pubCfg.socialPages);
       }
       setSpreadsheetId(adminMeta.spreadsheetId || '');
       setFormWebhookUrl(adminMeta.formWebhookUrl || '');
@@ -406,6 +478,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setSpreadsheetId(data.settings.spreadsheetId || '');
       setFormWebhookUrl(data.settings.formWebhookUrl || '');
       applyPopupSettingsToForm(data.settings.activityPopups);
+      if (data.settings.offices && data.settings.offices.length > 0) {
+        setOfficesDraft(data.settings.offices);
+      }
+      if (data.settings.qrConfig) setQrConfigDraft(data.settings.qrConfig);
+      if (data.settings.socialPages) setSocialPagesDraft(data.settings.socialPages);
     }
   };
 
@@ -786,7 +863,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       try {
         const draftPopups = buildPopupSettingsDraft();
         await Promise.all([
-          savePortalPublicConfig(whatsappSetting, draftPopups),
+          savePortalPublicConfig(whatsappSetting, draftPopups, {
+            offices: officesDraft,
+            qrConfig: qrConfigDraft,
+            socialPages: socialPagesDraft,
+          }),
           savePortalAdminMeta(spreadsheetId, formWebhookUrl),
         ]);
         setStatusMsg('Settings saved to Cloud Firestore — live panel updated.');
@@ -820,7 +901,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       return;
     }
     if (googleUserEmail) {
-      savePortalPublicConfig(whatsappSetting, buildPopupSettingsDraft()).catch(() => {});
+      savePortalPublicConfig(whatsappSetting, buildPopupSettingsDraft(), {
+        offices: officesDraft,
+        qrConfig: qrConfigDraft,
+        socialPages: socialPagesDraft,
+      }).catch(() => {});
     }
     setStatusMsg('Settings saved.');
     showToast({ type: 'success', title: 'Settings saved.' });
@@ -863,7 +948,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     try {
       const draft = buildPopupSettingsDraft();
       if (authMode === 'firebase') {
-        await savePortalPublicConfig(whatsappSetting, draft);
+        await savePortalPublicConfig(whatsappSetting, draft, {
+          offices: officesDraft,
+          qrConfig: qrConfigDraft,
+          socialPages: socialPagesDraft,
+        });
         applyPopupSettingsToForm(draft);
         setStatusMsg('Live Activity Side Popup settings saved to Cloud Firestore.');
         showToast({
@@ -891,7 +980,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         return;
       }
       if (googleUserEmail) {
-        savePortalPublicConfig(whatsappSetting, draft).catch(() => {});
+        savePortalPublicConfig(whatsappSetting, draft, {
+          offices: officesDraft,
+          qrConfig: qrConfigDraft,
+          socialPages: socialPagesDraft,
+        }).catch(() => {});
       }
       applyPopupSettingsToForm(data.activityPopups);
       setStatusMsg('Live Activity Side Popup settings saved.');
@@ -907,6 +1000,86 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       showToast({ type: 'error', title: 'Save failed', message: msg });
     } finally {
       setPopupSaving(false);
+    }
+  };
+
+  const handleSaveLocationsAndSocial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setErrorMsg('');
+    setStatusMsg('');
+
+    const validOffices = officesDraft.filter((o) => o.name.trim() && o.address.trim());
+    if (validOffices.length === 0) {
+      const msg = 'Keep at least one office location with Name and Street Address.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: msg });
+      return;
+    }
+
+    setLocationsSaving(true);
+    try {
+      const popupDraft = buildPopupSettingsDraft();
+      if (authMode === 'firebase') {
+        await savePortalPublicConfig(whatsappSetting, popupDraft, {
+          offices: validOffices,
+          qrConfig: qrConfigDraft,
+          socialPages: socialPagesDraft,
+        });
+        setOfficesDraft(validOffices);
+        setStatusMsg('Locations, QR Codes & Social Pages saved live to Cloud Firestore.');
+        showToast({
+          type: 'success',
+          title: 'Locations, QR & Social Saved Live!',
+          message: `${validOffices.length} offices & TikTok/FB previews updated.`,
+        });
+        onPublicDataChanged('firebase');
+        return;
+      }
+
+      const res = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          offices: validOffices,
+          qrConfig: qrConfigDraft,
+          socialPages: socialPagesDraft,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = data.error || 'Failed to save locations and QR settings.';
+        setErrorMsg(msg);
+        showToast({ type: 'error', title: msg });
+        return;
+      }
+      if (data.settings?.offices) setOfficesDraft(data.settings.offices);
+      if (data.settings?.qrConfig) setQrConfigDraft(data.settings.qrConfig);
+      if (data.settings?.socialPages) setSocialPagesDraft(data.settings.socialPages);
+
+      if (googleUserEmail) {
+        savePortalPublicConfig(whatsappSetting, popupDraft, {
+          offices: validOffices,
+          qrConfig: qrConfigDraft,
+          socialPages: socialPagesDraft,
+        }).catch(() => {});
+      }
+      setStatusMsg('Locations, QR Codes & Social Pages saved.');
+      showToast({
+        type: 'success',
+        title: 'Locations, QR & Social Saved!',
+        message: `${validOffices.length} offices & TikTok/FB previews updated.`,
+      });
+      onPublicDataChanged('backend');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to save locations & QR settings.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: 'Save failed', message: msg });
+    } finally {
+      setLocationsSaving(false);
     }
   };
 
@@ -1592,6 +1765,20 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 {hasPerm('manage_sheets') && (
                   <button
                     type="button"
+                    onClick={() => setActiveTab('locations')}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 ${
+                      activeTab === 'locations'
+                        ? 'bg-[#141414] dark:bg-[#C0F11C] text-[#C0F11C] dark:text-[#141414]'
+                        : 'text-[#141414]/75 dark:text-white/75 hover:text-[#141414] dark:hover:text-white'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Locations, QR & Social</span>
+                  </button>
+                )}
+                {hasPerm('manage_sheets') && (
+                  <button
+                    type="button"
                     onClick={() => setActiveTab('sheets')}
                     className={`min-h-[38px] px-3 rounded-xl text-xs font-bold cursor-pointer ${
                       activeTab === 'sheets'
@@ -2230,6 +2417,627 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     </p>
                   </div>
                 </div>
+              )}
+
+              {/* Tab 4c: Locations, QR Codes & Social Pages */}
+              {activeTab === 'locations' && (
+                <form onSubmit={handleSaveLocationsAndSocial} className="space-y-5">
+                  {/* Top Bar */}
+                  <div className="glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="font-bold text-sm dark:text-white flex items-center gap-2">
+                        <MapPin className="w-4 h-4 dark:text-[#C0F11C]" />
+                        <span>Office Locations, QR Codes & Social Pages</span>
+                      </h4>
+                      <p className="text-xs text-[#141414]/65 dark:text-white/70 mt-0.5">
+                        Edit Lahore office addresses, custom QR target URLs, and TikTok / Facebook page previews live.
+                      </p>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={locationsSaving}
+                      className="min-h-[42px] px-5 rounded-xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-xs shrink-0 cursor-pointer"
+                    >
+                      {locationsSaving ? 'Saving Live...' : 'Save Locations, QR & Social Live'}
+                    </button>
+                  </div>
+
+                  {/* Section 1: QR Settings & Live QR Preview */}
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+                    <div className="lg:col-span-2 glass-card rounded-2xl p-5 space-y-4">
+                      <div className="flex items-center justify-between gap-3 border-b border-[#141414]/10 dark:border-white/10 pb-3">
+                        <div className="flex items-center gap-2">
+                          <QrCode className="w-4 h-4 dark:text-[#C0F11C]" />
+                          <h5 className="font-bold text-sm dark:text-white">QR Code Settings</h5>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQrConfigDraft((prev) => ({ ...prev, enabled: !prev.enabled }))
+                            }
+                            className={`min-h-[34px] px-3 rounded-xl text-xs font-extrabold cursor-pointer ${
+                              qrConfigDraft.enabled
+                                ? 'bg-[#C0F11C] text-[#141414]'
+                                : 'bg-[#141414]/10 dark:bg-white/10 text-[#141414]/70 dark:text-white/70'
+                            }`}
+                          >
+                            {qrConfigDraft.enabled ? 'QR System: ON' : 'QR System: OFF'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQrConfigDraft((prev) => ({
+                                ...prev,
+                                showOnOfficeCards: !prev.showOnOfficeCards,
+                              }))
+                            }
+                            className={`min-h-[34px] px-3 rounded-xl text-xs font-bold cursor-pointer border ${
+                              qrConfigDraft.showOnOfficeCards
+                                ? 'bg-[#141414] dark:bg-white/15 text-[#C0F11C] border-[#C0F11C]/35'
+                                : 'bg-white dark:bg-[#222222] text-[#141414]/70 dark:text-white/70 border-[#141414]/15 dark:border-white/15'
+                            }`}
+                          >
+                            {qrConfigDraft.showOnOfficeCards
+                              ? 'Office Card QR: Visible'
+                              : 'Office Card QR: Hidden'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold mb-1">
+                          Default Direct Registration QR URL (Used when scanning Registration QR)
+                        </label>
+                        <input
+                          type="url"
+                          value={qrConfigDraft.defaultRegistrationUrl}
+                          onChange={(e) =>
+                            setQrConfigDraft((prev) => ({
+                              ...prev,
+                              defaultRegistrationUrl: e.target.value,
+                            }))
+                          }
+                          placeholder="https://indriveasaanhub.github.io/Indrive-online-registration/#hub-cards"
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold mb-1">
+                          QR Poster Label
+                        </label>
+                        <input
+                          type="text"
+                          value={qrConfigDraft.registrationLabel || ''}
+                          onChange={(e) =>
+                            setQrConfigDraft((prev) => ({
+                              ...prev,
+                              registrationLabel: e.target.value,
+                            }))
+                          }
+                          placeholder="Direct Registration & Office QR"
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Live Admin QR Code Preview + Download */}
+                    <div className="glass-card rounded-2xl p-4 space-y-3">
+                      <div className="text-xs font-bold dark:text-white flex items-center gap-1.5">
+                        <QrCode className="w-3.5 h-3.5 dark:text-[#C0F11C]" />
+                        <span>Live QR Preview & Download</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2">
+                        <select
+                          value={adminQrTargetKey}
+                          onChange={(e) => setAdminQrTargetKey(e.target.value)}
+                          className="w-full min-h-[38px] px-2.5 rounded-xl bg-white border border-[#141414]/15 text-xs font-bold text-[#141414]"
+                        >
+                          <option value="default">Default Registration QR</option>
+                          {officesDraft.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        {adminQrTargetKey !== 'default' && (
+                          <select
+                            value={adminQrMode}
+                            onChange={(e) =>
+                              setAdminQrMode(
+                                e.target.value as 'registration' | 'maps' | 'whatsapp'
+                              )
+                            }
+                            className="w-full min-h-[36px] px-2.5 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                          >
+                            <option value="registration">Registration / Custom URL</option>
+                            <option value="maps">Google Maps Location QR</option>
+                            <option value="whatsapp">WhatsApp Office Chat QR</option>
+                          </select>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-white border border-[#141414]/10">
+                        {adminQrDataUrl ? (
+                          <img
+                            src={adminQrDataUrl}
+                            alt="Admin Live QR Code"
+                            className="w-36 h-36 rounded-xl"
+                          />
+                        ) : (
+                          <div className="w-36 h-36 rounded-xl bg-gray-100" />
+                        )}
+                      </div>
+
+                      <div className="text-[11px] font-mono break-all text-[#141414]/65 dark:text-white/65 line-clamp-2">
+                        {resolveAdminPreviewUrl()}
+                      </div>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = resolveAdminPreviewUrl();
+                            navigator.clipboard?.writeText(target).catch(() => {});
+                            showToast({ type: 'success', title: 'QR URL Copied!', message: target });
+                          }}
+                          className="flex-1 min-h-[36px] px-3 rounded-xl bg-[#141414] dark:bg-white/10 text-[#C0F11C] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy URL</span>
+                        </button>
+                        {adminQrDataUrl && (
+                          <a
+                            href={adminQrDataUrl}
+                            download={`asaanhub-qr-${adminQrTargetKey}.png`}
+                            className="flex-1 min-h-[36px] px-3 rounded-xl bg-[#C0F11C] text-[#141414] text-xs font-extrabold inline-flex items-center justify-center gap-1"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Save PNG</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 2: Physical Office Locations List */}
+                  <div className="glass-card rounded-2xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/10 dark:border-white/10 pb-3">
+                      <div>
+                        <h5 className="font-bold text-sm dark:text-white">
+                          Office Locations ({officesDraft.length})
+                        </h5>
+                        <p className="text-xs text-[#141414]/65 dark:text-white/65">
+                          Updates appear on Office Location Cards and the Top-Up Office selector.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const idx = officesDraft.length + 1;
+                          setOfficesDraft((prev) => [
+                            ...prev,
+                            {
+                              id: `office-${Date.now().toString(36)}`,
+                              name: `New Lahore Hub #${idx}`,
+                              area: 'Lahore',
+                              address: 'Enter street address, Lahore',
+                              landmark: 'Near main landmark',
+                              timings: 'Mon – Sat · 10:00 AM – 7:00 PM',
+                              gps: '31.5204, 74.3587',
+                              phone: `+${whatsappSetting || '923001234567'}`,
+                              mapsUrl: 'https://maps.google.com/?q=31.5204,74.3587',
+                              customQrUrl: '',
+                            },
+                          ]);
+                        }}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#141414] dark:bg-[#C0F11C] text-[#C0F11C] dark:text-[#141414] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Location</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-4">
+                      {officesDraft.map((office, idx) => {
+                        const updateOffice = (patch: Partial<OfficeLocation>) => {
+                          setOfficesDraft((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+                          );
+                        };
+                        return (
+                          <div
+                            key={office.id}
+                            className="rounded-2xl bg-white/80 dark:bg-[#1e1e1e] border border-[#141414]/10 dark:border-white/10 p-4 space-y-3"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold dark:text-[#C0F11C]">
+                                Office #{idx + 1} · {office.id}
+                              </span>
+                              {officesDraft.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOfficesDraft((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Remove</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1">
+                                  Office Name *
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={office.name}
+                                  onChange={(e) => updateOffice({ name: e.target.value })}
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1">
+                                  Area / Sector
+                                </label>
+                                <input
+                                  type="text"
+                                  value={office.area}
+                                  onChange={(e) => updateOffice({ area: e.target.value })}
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1">
+                                  Timings
+                                </label>
+                                <input
+                                  type="text"
+                                  value={office.timings}
+                                  onChange={(e) => updateOffice({ timings: e.target.value })}
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="block text-[11px] font-bold mb-1">
+                                  Full Address *
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={office.address}
+                                  onChange={(e) => updateOffice({ address: e.target.value })}
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1">
+                                  Landmark
+                                </label>
+                                <input
+                                  type="text"
+                                  value={office.landmark}
+                                  onChange={(e) => updateOffice({ landmark: e.target.value })}
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1">
+                                  GPS Coordinates
+                                </label>
+                                <input
+                                  type="text"
+                                  value={office.gps}
+                                  onChange={(e) => updateOffice({ gps: e.target.value })}
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1">
+                                  Phone
+                                </label>
+                                <input
+                                  type="text"
+                                  value={office.phone}
+                                  onChange={(e) => updateOffice({ phone: e.target.value })}
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1">
+                                  Google Maps URL
+                                </label>
+                                <input
+                                  type="url"
+                                  value={office.mapsUrl}
+                                  onChange={(e) => updateOffice({ mapsUrl: e.target.value })}
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                                />
+                              </div>
+                              <div className="sm:col-span-2 lg:col-span-3">
+                                <label className="block text-[11px] font-bold mb-1">
+                                  Custom Registration QR URL Override (Optional — leave blank to use Default QR URL)
+                                </label>
+                                <input
+                                  type="url"
+                                  value={office.customQrUrl || ''}
+                                  onChange={(e) => updateOffice({ customQrUrl: e.target.value })}
+                                  placeholder="Optional custom URL encoded into this office's Registration QR code"
+                                  className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Section 3: TikTok & Facebook Social Pages Settings */}
+                  <div className="glass-card rounded-2xl p-5 space-y-4">
+                    <div className="flex items-center gap-2 border-b border-[#141414]/10 dark:border-white/10 pb-3">
+                      <Share2 className="w-4 h-4 dark:text-[#C0F11C]" />
+                      <div>
+                        <h5 className="font-bold text-sm dark:text-white">
+                          TikTok & Facebook Page Previews (Split Social Section)
+                        </h5>
+                        <p className="text-xs text-[#141414]/65 dark:text-white/65">
+                          Clicking either preview card on the website opens your page and pops up an animated Follow Us card.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {/* TikTok Editor */}
+                      <div className="rounded-2xl bg-white/80 dark:bg-[#1e1e1e] border border-[#141414]/10 dark:border-white/10 p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-xs dark:text-white">TikTok Page Preview</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSocialPagesDraft((prev) => ({
+                                ...prev,
+                                tiktok: { ...prev.tiktok, enabled: !prev.tiktok.enabled },
+                              }))
+                            }
+                            className={`min-h-[32px] px-3 rounded-xl text-xs font-extrabold cursor-pointer ${
+                              socialPagesDraft.tiktok.enabled
+                                ? 'bg-[#C0F11C] text-[#141414]'
+                                : 'bg-[#141414]/10 dark:bg-white/10 text-[#141414]/70 dark:text-white/70'
+                            }`}
+                          >
+                            {socialPagesDraft.tiktok.enabled ? 'Visible' : 'Hidden'}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold mb-1">Page Name</label>
+                            <input
+                              type="text"
+                              value={socialPagesDraft.tiktok.pageName}
+                              onChange={(e) =>
+                                setSocialPagesDraft((prev) => ({
+                                  ...prev,
+                                  tiktok: { ...prev.tiktok, pageName: e.target.value },
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold mb-1">TikTok Handle</label>
+                            <input
+                              type="text"
+                              value={socialPagesDraft.tiktok.handle}
+                              onChange={(e) =>
+                                setSocialPagesDraft((prev) => ({
+                                  ...prev,
+                                  tiktok: { ...prev.tiktok, handle: e.target.value },
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold mb-1">TikTok Page URL</label>
+                          <input
+                            type="url"
+                            value={socialPagesDraft.tiktok.url}
+                            onChange={(e) =>
+                              setSocialPagesDraft((prev) => ({
+                                ...prev,
+                                tiktok: { ...prev.tiktok, url: e.target.value },
+                              }))
+                            }
+                            className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold mb-1">Followers Text</label>
+                            <input
+                              type="text"
+                              value={socialPagesDraft.tiktok.followersText}
+                              onChange={(e) =>
+                                setSocialPagesDraft((prev) => ({
+                                  ...prev,
+                                  tiktok: { ...prev.tiktok, followersText: e.target.value },
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold mb-1">Highlight Label</label>
+                            <input
+                              type="text"
+                              value={socialPagesDraft.tiktok.highlightText}
+                              onChange={(e) =>
+                                setSocialPagesDraft((prev) => ({
+                                  ...prev,
+                                  tiktok: { ...prev.tiktok, highlightText: e.target.value },
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold mb-1">Description / Bio</label>
+                          <textarea
+                            rows={2}
+                            value={socialPagesDraft.tiktok.tagline}
+                            onChange={(e) =>
+                              setSocialPagesDraft((prev) => ({
+                                ...prev,
+                                tiktok: { ...prev.tiktok, tagline: e.target.value },
+                              }))
+                            }
+                            className="w-full p-2.5 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Facebook Editor */}
+                      <div className="rounded-2xl bg-white/80 dark:bg-[#1e1e1e] border border-[#141414]/10 dark:border-white/10 p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-xs dark:text-white">Facebook Page Preview</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSocialPagesDraft((prev) => ({
+                                ...prev,
+                                facebook: { ...prev.facebook, enabled: !prev.facebook.enabled },
+                              }))
+                            }
+                            className={`min-h-[32px] px-3 rounded-xl text-xs font-extrabold cursor-pointer ${
+                              socialPagesDraft.facebook.enabled
+                                ? 'bg-[#C0F11C] text-[#141414]'
+                                : 'bg-[#141414]/10 dark:bg-white/10 text-[#141414]/70 dark:text-white/70'
+                            }`}
+                          >
+                            {socialPagesDraft.facebook.enabled ? 'Visible' : 'Hidden'}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold mb-1">Page Name</label>
+                            <input
+                              type="text"
+                              value={socialPagesDraft.facebook.pageName}
+                              onChange={(e) =>
+                                setSocialPagesDraft((prev) => ({
+                                  ...prev,
+                                  facebook: { ...prev.facebook, pageName: e.target.value },
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold mb-1">Page Handle</label>
+                            <input
+                              type="text"
+                              value={socialPagesDraft.facebook.handle}
+                              onChange={(e) =>
+                                setSocialPagesDraft((prev) => ({
+                                  ...prev,
+                                  facebook: { ...prev.facebook, handle: e.target.value },
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold mb-1">Facebook Page URL</label>
+                          <input
+                            type="url"
+                            value={socialPagesDraft.facebook.url}
+                            onChange={(e) =>
+                              setSocialPagesDraft((prev) => ({
+                                ...prev,
+                                facebook: { ...prev.facebook, url: e.target.value },
+                              }))
+                            }
+                            className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold mb-1">Community Text</label>
+                            <input
+                              type="text"
+                              value={socialPagesDraft.facebook.followersText}
+                              onChange={(e) =>
+                                setSocialPagesDraft((prev) => ({
+                                  ...prev,
+                                  facebook: { ...prev.facebook, followersText: e.target.value },
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold mb-1">Pinned Header</label>
+                            <input
+                              type="text"
+                              value={socialPagesDraft.facebook.highlightText}
+                              onChange={(e) =>
+                                setSocialPagesDraft((prev) => ({
+                                  ...prev,
+                                  facebook: { ...prev.facebook, highlightText: e.target.value },
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold mb-1">Pinned Post / Bio</label>
+                          <textarea
+                            rows={2}
+                            value={socialPagesDraft.facebook.tagline}
+                            onChange={(e) =>
+                              setSocialPagesDraft((prev) => ({
+                                ...prev,
+                                facebook: { ...prev.facebook, tagline: e.target.value },
+                              }))
+                            }
+                            className="w-full p-2.5 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="submit"
+                        disabled={locationsSaving}
+                        className="min-h-[42px] px-6 rounded-xl bg-[#141414] dark:bg-[#C0F11C] text-[#C0F11C] dark:text-[#141414] font-extrabold text-xs cursor-pointer"
+                      >
+                        {locationsSaving ? 'Saving Live...' : 'Save All Locations, QR & Social'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
               )}
 
               {/* Tab 5: Google Sheets & Form */}
