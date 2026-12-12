@@ -47,7 +47,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               {/* Stacked Full-Width CTAs on Mobile, Row on Desktop */}
               <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-1">
                 <a
-                  href="#hub-cards"
+                  href="#vip-fast-track"
                   className="min-h-[48px] px-6 py-3 rounded-2xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"
                 >
                   <span>{t.hero.ctaRegister}</span>

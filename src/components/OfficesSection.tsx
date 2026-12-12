@@ -58,7 +58,7 @@ export const OfficesSection: React.FC<OfficesSectionProps> = ({
     if (perOfficeCustom) return perOfficeCustom;
     const defaultRegUrl = qrConfig.defaultRegistrationUrl?.trim();
     if (defaultRegUrl) return defaultRegUrl;
-    return `${origin}/#hub-cards`;
+    return `${origin}/#vip-fast-track`;
   };
 
   useEffect(() => {

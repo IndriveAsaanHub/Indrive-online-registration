@@ -81,6 +81,30 @@ export interface SocialPagesSettings {
   facebook: SocialPageItem;
 }
 
+export type VipServiceType = 'new_id' | 'id_unblock' | 'topup_setup';
+
+export interface VipBookingItem {
+  id: string;
+  name: string;
+  phone: string;
+  vehicle: VehicleType;
+  service: VipServiceType;
+  status: string;
+  sheetAutoSent: boolean;
+  sheetSynced: boolean;
+  createdAt: string;
+}
+
+export interface VipFastTrackSettings {
+  enabled: boolean;
+  autoSyncSheet: boolean;
+  sheetWebhookUrl: string;
+  googleSheetUrl?: string;
+  headline?: string;
+  urgencyLine?: string;
+  submitButtonText?: string;
+}
+
 export interface OverviewResponse {
   whatsappNumber: string;
   hasSheetConfigured: boolean;
@@ -88,17 +112,19 @@ export interface OverviewResponse {
   offices?: OfficeLocation[];
   qrConfig?: QrPortalSettings;
   socialPages?: SocialPagesSettings;
+  vipSettings?: VipFastTrackSettings;
   topDrivers: TopDriverItem[];
   refreshParticipants: PublicChallengeParticipant[];
   counts: {
     registrations: number;
+    vipBookings?: number;
     activeChallenge: number;
   };
 }
 
 export interface TrackingLookupResult {
   found: boolean;
-  type: 'registration' | 'unblock' | 'topup' | 'refresh';
+  type: 'registration' | 'unblock' | 'topup' | 'refresh' | 'vip';
   id: string;
   firstName: string;
   vehicle: string;

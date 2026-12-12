@@ -153,6 +153,30 @@ interface SocialPagesSettings {
   facebook: SocialPageItem;
 }
 
+type VipServiceType = 'new_id' | 'id_unblock' | 'topup_setup';
+
+interface VipBookingRecord {
+  id: string;
+  name: string;
+  phone: string;
+  vehicle: VehicleType;
+  service: VipServiceType;
+  status: string;
+  sheetAutoSent: boolean;
+  sheetSynced: boolean;
+  createdAt: string;
+}
+
+interface VipFastTrackSettings {
+  enabled: boolean;
+  autoSyncSheet: boolean;
+  sheetWebhookUrl: string;
+  googleSheetUrl?: string;
+  headline?: string;
+  urgencyLine?: string;
+  submitButtonText?: string;
+}
+
 interface VaultSettings {
   whatsappNumber: string;
   spreadsheetId: string;
@@ -161,6 +185,7 @@ interface VaultSettings {
   offices: OfficeLocation[];
   qrConfig: QrPortalSettings;
   socialPages: SocialPagesSettings;
+  vipSettings: VipFastTrackSettings;
 }
 
 const VALID_ACTIVITY_TYPES: ActivityEventType[] = [
@@ -275,8 +300,18 @@ const DEFAULT_OFFICES_CONFIG: OfficeLocation[] = [
 const DEFAULT_QR_CONFIG: QrPortalSettings = {
   enabled: true,
   showOnOfficeCards: true,
-  defaultRegistrationUrl: 'https://indriveasaanhub.github.io/Indrive-online-registration/#hub-cards',
-  registrationLabel: 'Direct Registration & Office QR',
+  defaultRegistrationUrl: 'https://indriveasaanhub.github.io/Indrive-online-registration/#vip-fast-track',
+  registrationLabel: 'VIP Fast-Track Booking & Office QR',
+};
+
+const DEFAULT_VIP_SETTINGS: VipFastTrackSettings = {
+  enabled: true,
+  autoSyncSheet: true,
+  sheetWebhookUrl: '',
+  googleSheetUrl: '',
+  headline: '',
+  urgencyLine: '',
+  submitButtonText: '',
 };
 
 const DEFAULT_SOCIAL_PAGES_CONFIG: SocialPagesSettings = {
@@ -376,10 +411,34 @@ function sanitizeSocialPages(raw: unknown, fallback: SocialPagesSettings): Socia
   };
 }
 
+function sanitizeVipSettings(raw: unknown, fallback: VipFastTrackSettings): VipFastTrackSettings {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Record<string, unknown>;
+  const rawSheetUrl = String(obj.googleSheetUrl ?? fallback.googleSheetUrl ?? '').trim().slice(0, 400);
+  return {
+    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : fallback.enabled,
+    autoSyncSheet:
+      typeof obj.autoSyncSheet === 'boolean' ? obj.autoSyncSheet : fallback.autoSyncSheet,
+    sheetWebhookUrl: String(obj.sheetWebhookUrl ?? fallback.sheetWebhookUrl ?? '')
+      .trim()
+      .slice(0, 350),
+    googleSheetUrl:
+      rawSheetUrl === '' || /^https:\/\/docs\.google\.com\/spreadsheets\/.+/.test(rawSheetUrl)
+        ? rawSheetUrl
+        : fallback.googleSheetUrl || '',
+    headline: String(obj.headline ?? fallback.headline ?? '').trim().slice(0, 160),
+    urgencyLine: String(obj.urgencyLine ?? fallback.urgencyLine ?? '').trim().slice(0, 260),
+    submitButtonText: String(obj.submitButtonText ?? fallback.submitButtonText ?? '')
+      .trim()
+      .slice(0, 100),
+  };
+}
+
 interface VaultStore {
   registrations: DriverRegistration[];
   unblockRequests: UnblockTicket[];
   topupRequests: TopupTicket[];
+  vipBookings: VipBookingRecord[];
   refreshParticipants: RefreshParticipant[];
   topDrivers: TopDriver[];
   settings: VaultSettings;
@@ -582,6 +641,7 @@ function createInitialStore(): VaultStore {
       },
     ],
     topupRequests: [],
+    vipBookings: [],
     refreshParticipants: [
       {
         id: 'REF-101',
@@ -719,7 +779,7 @@ function createInitialStore(): VaultStore {
         rank: 10,
       },
     ],
-    settings: {
+      settings: {
       whatsappNumber: '923001234567',
       spreadsheetId: '',
       formWebhookUrl: '',
@@ -727,6 +787,7 @@ function createInitialStore(): VaultStore {
       offices: [...DEFAULT_OFFICES_CONFIG],
       qrConfig: { ...DEFAULT_QR_CONFIG },
       socialPages: { ...DEFAULT_SOCIAL_PAGES_CONFIG },
+      vipSettings: { ...DEFAULT_VIP_SETTINGS },
     },
     adminSecurity: {
       claimed: false,
@@ -753,6 +814,9 @@ function loadStore(): VaultStore {
     const wrapper = JSON.parse(raw) as { v: number; data: string };
     const decrypted = decryptSecret(wrapper.data);
     const parsed = JSON.parse(decrypted) as VaultStore;
+    if (!Array.isArray(parsed.vipBookings)) {
+      parsed.vipBookings = [];
+    }
     if (!parsed.settings) {
       parsed.settings = {
         whatsappNumber: '923001234567',
@@ -762,6 +826,7 @@ function loadStore(): VaultStore {
         offices: [...DEFAULT_OFFICES_CONFIG],
         qrConfig: { ...DEFAULT_QR_CONFIG },
         socialPages: { ...DEFAULT_SOCIAL_PAGES_CONFIG },
+        vipSettings: { ...DEFAULT_VIP_SETTINGS },
       };
     } else {
       parsed.settings.activityPopups = sanitizeActivityPopups(
@@ -773,6 +838,10 @@ function loadStore(): VaultStore {
       parsed.settings.socialPages = sanitizeSocialPages(
         parsed.settings.socialPages,
         DEFAULT_SOCIAL_PAGES_CONFIG
+      );
+      parsed.settings.vipSettings = sanitizeVipSettings(
+        parsed.settings.vipSettings,
+        DEFAULT_VIP_SETTINGS
       );
     }
     return parsed;
@@ -1123,7 +1192,7 @@ async function startServer() {
 > inDrive AsaanHub (IAH) is a dedicated Lahore, Pakistan driver registration, blocked ID appeal diagnostic, bank top-up training, and 100-rides fleet reward hub with two walk-in physical support offices open Monday–Saturday, 10:00 AM – 7:00 PM PKT.
 
 - Website: ${origin}/
-- Direct Registration Form: ${origin}/#hub-cards
+- Direct VIP Fast-Track Booking Form: ${origin}/#vip-fast-track
 - Live Tracking ID Status Checker: ${origin}/#driver-trust
 - 100-Rides Refresh Challenge: ${origin}/#refresh-challenge
 - Lahore Office Locations & Maps: ${origin}/#offices
@@ -1191,7 +1260,7 @@ ${offices
 - City / Region: ${o.city}, ${o.region} ${o.postalCode}, ${o.country}
 - GPS Coordinates: ${o.gps.lat}, ${o.gps.lng}
 - Google Maps Link: ${o.mapsUrl}
-- Direct Registration QR Target: ${origin}/#hub-cards
+- Direct VIP Fast-Track QR Target: ${origin}/#vip-fast-track
 - Office Hours: ${o.timings}
 - Contact: ${o.phone} | WhatsApp: ${o.whatsappUrl}
 - Nearby Coverage Areas: ${o.areasServed.join(', ')}`
@@ -1266,6 +1335,7 @@ ${topList}
       offices: store.settings.offices,
       qrConfig: store.settings.qrConfig,
       socialPages: store.settings.socialPages,
+      vipSettings: store.settings.vipSettings,
       topDrivers: [...store.topDrivers].sort((a, b) => a.rank - b.rank).slice(0, 10),
       refreshParticipants: store.refreshParticipants.slice(0, 8).map((p) => ({
         id: p.id,
@@ -1277,6 +1347,7 @@ ${topList}
       })),
       counts: {
         registrations: store.registrations.length,
+        vipBookings: store.vipBookings.length,
         activeChallenge: store.refreshParticipants.length,
       },
     });
@@ -1285,8 +1356,23 @@ ${topList}
   // Public Live Tracking ID Checker (zero PII exposed)
   app.get('/api/indrive/track/:id', (req, res) => {
     const id = String(req.params.id || '').trim().toUpperCase();
-    if (!/^(REG|UNB|TOP|REF)-[A-Z0-9]{2,8}$/.test(id)) {
+    if (!/^(REG|UNB|TOP|REF|VIP)-[A-Z0-9]{2,8}$/.test(id)) {
       res.status(400).json({ error: 'Invalid tracking ID format.' });
+      return;
+    }
+
+    const vip = store.vipBookings.find((v) => v.id === id);
+    if (vip) {
+      res.json({
+        found: true,
+        type: 'vip',
+        id: vip.id,
+        firstName: firstNameOnly(vip.name),
+        vehicle: vip.vehicle,
+        city: 'Lahore',
+        licenseType: vip.service,
+        status: vip.status,
+      });
       return;
     }
 
@@ -1510,6 +1596,142 @@ ${topList}
     saveStore(store);
 
     res.status(201).json({ trackingId: ticket.id, status: ticket.status });
+  });
+
+  // Public VIP Fast-Track Booking + Auto Google Sheet Apps Script Sync
+  app.post('/api/indrive/vip-book', submitLimiter, async (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const name = String(body.name || '').trim().slice(0, 80);
+    const rawPhone = String(body.phone || '').trim();
+    const digitsOnly = rawPhone.replace(/\D/g, '');
+    const normalizedPk = normalizePakistaniPhone(rawPhone);
+    const safePhone = normalizedPk || (digitsOnly.length >= 10 && digitsOnly.length <= 15 ? digitsOnly : '');
+    const vehicle = String(body.vehicle || '') as VehicleType;
+    const service = String(body.service || '') as VipServiceType;
+    const requestedId = String(body.id || '').trim().toUpperCase();
+
+    if (name.length < 2) {
+      res.status(400).json({ error: 'Driver name is required.' });
+      return;
+    }
+    if (!safePhone) {
+      res.status(400).json({ error: 'Valid mobile number required (e.g. 03001234567).' });
+      return;
+    }
+    if (!['Bike', 'Rickshaw', 'Car'].includes(vehicle)) {
+      res.status(400).json({ error: 'Select Bike, Rickshaw, or Car.' });
+      return;
+    }
+    if (!['new_id', 'id_unblock', 'topup_setup'].includes(service)) {
+      res.status(400).json({ error: 'Select a valid service.' });
+      return;
+    }
+
+    const tokenId = /^VIP-[A-Z0-9]{3,10}$/.test(requestedId)
+      ? requestedId
+      : `VIP-${1000 + store.vipBookings.length + Math.floor(Math.random() * 89 + 1)}`;
+
+    const record: VipBookingRecord = {
+      id: tokenId,
+      name,
+      phone: safePhone,
+      vehicle,
+      service,
+      status: 'Booked (Pending Office Visit)',
+      sheetAutoSent: false,
+      sheetSynced: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    store.vipBookings.unshift(record);
+    saveStore(store);
+
+    const activeWebhook =
+      store.settings.vipSettings.sheetWebhookUrl || store.settings.formWebhookUrl;
+
+    if (store.settings.vipSettings.autoSyncSheet && activeWebhook) {
+      const check = await validateWebhookUrl(activeWebhook);
+      if (check.ok && check.normalized) {
+        try {
+          const serviceLabels: Record<VipServiceType, string> = {
+            new_id: 'New Free ID',
+            id_unblock: 'ID Unblock',
+            topup_setup: 'Top-up Setup',
+          };
+          const serviceLabel = serviceLabels[record.service] || record.service;
+          let targetUrl = check.normalized;
+          let fetchHeaders: Record<string, string> = { 'Content-Type': 'text/plain;charset=utf-8' };
+          let fetchBody = JSON.stringify({
+            id: record.id,
+            token: record.id,
+            name: record.name,
+            phone: record.phone,
+            vehicle: record.vehicle,
+            service: record.service,
+            serviceLabel,
+            status: record.status,
+            source: 'inDrive AsaanHub VIP Fast-Track',
+            createdAt: record.createdAt,
+          });
+
+          if (targetUrl.startsWith('https://docs.google.com/forms/')) {
+            const parsed = new URL(targetUrl);
+            parsed.pathname = parsed.pathname.replace(/\/(viewform|edit)\/?$/i, '/formResponse');
+            targetUrl = `${parsed.origin}${parsed.pathname}`;
+            const entryKeys: Array<[string, string]> = [];
+            parsed.searchParams.forEach((v, k) => {
+              if (k.startsWith('entry.')) entryKeys.push([k, v.trim().toLowerCase()]);
+            });
+            if (entryKeys.length > 0) {
+              const params = new URLSearchParams();
+              const combined = `${record.vehicle} — ${serviceLabel}`;
+              entryKeys.forEach(([k, hint], i) => {
+                let val = '';
+                if (/(token|code|id)/.test(hint)) val = record.id;
+                else if (/(name|naam)/.test(hint)) val = record.name;
+                else if (/(phone|mobile|num|wa|cell)/.test(hint)) val = record.phone;
+                else if (/(detail|info|summary|all)/.test(hint)) val = combined;
+                else if (/(vehicle|gari|bike|car|rick)/.test(hint)) val = record.vehicle;
+                else if (/(service|kaam|work)/.test(hint)) val = serviceLabel;
+                else if (/(status|state)/.test(hint)) val = record.status;
+                else {
+                  const arr =
+                    entryKeys.length <= 4
+                      ? [record.id, record.name, record.phone, combined]
+                      : [record.id, record.name, record.phone, record.vehicle, serviceLabel, record.status];
+                  val = arr[i] || record.createdAt;
+                }
+                params.set(k, val);
+              });
+              fetchHeaders = { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' };
+              fetchBody = params.toString();
+            }
+          }
+
+          const hookRes = await fetch(targetUrl, {
+            method: 'POST',
+            headers: fetchHeaders,
+            body: fetchBody,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(7000),
+          });
+          if (hookRes.status >= 200 && hookRes.status < 400) {
+            record.sheetAutoSent = true;
+            record.sheetSynced = true;
+            saveStore(store);
+          }
+        } catch {
+          // Non-blocking: booking remains saved in store for admin review/export
+        }
+      }
+    }
+
+    res.status(201).json({
+      trackingId: record.id,
+      status: record.status,
+      sheetAutoSent: record.sheetAutoSent,
+      sheetSynced: record.sheetSynced,
+    });
   });
 
   // Public 100-Rides Refresh Challenge Enrollment
@@ -1922,6 +2144,7 @@ ${topList}
       superAdminEmail: session.role === 'super_admin' ? store.adminSecurity.superAdminEmail : '',
       permissions: session.permissions,
       registrations: has('view_registrations') || has('manage_sheets') ? store.registrations : [],
+      vipBookings: has('view_registrations') || has('manage_sheets') ? store.vipBookings : [],
       unblockRequests: has('view_registrations') ? store.unblockRequests : [],
       topupRequests: has('view_registrations') ? store.topupRequests : [],
       refreshParticipants: has('manage_campaigns') || has('view_registrations')
@@ -1938,6 +2161,7 @@ ${topList}
             offices: store.settings.offices,
             qrConfig: store.settings.qrConfig,
             socialPages: store.settings.socialPages,
+            vipSettings: store.settings.vipSettings,
           },
       staffAccounts: has('manage_team')
         ? store.staffAccounts.map((s) => ({
@@ -2064,6 +2288,21 @@ ${topList}
         store.settings.socialPages
       );
     }
+    if (body.vipSettings !== undefined && typeof body.vipSettings === 'object' && body.vipSettings !== null) {
+      const incomingVip = body.vipSettings as Record<string, unknown>;
+      if (incomingVip.sheetWebhookUrl !== undefined) {
+        const vipHookCheck = await validateWebhookUrl(String(incomingVip.sheetWebhookUrl));
+        if (!vipHookCheck.ok) {
+          res.status(400).json({ error: vipHookCheck.error });
+          return;
+        }
+        incomingVip.sheetWebhookUrl = vipHookCheck.normalized;
+      }
+      store.settings.vipSettings = sanitizeVipSettings(
+        incomingVip,
+        store.settings.vipSettings
+      );
+    }
     saveStore(store);
     res.json({ settings: store.settings });
   });
@@ -2096,6 +2335,39 @@ ${topList}
     for (const reg of store.registrations) {
       if (ids.includes(reg.id)) {
         reg.sheetSynced = true;
+      }
+    }
+    saveStore(store);
+    res.json({ updated: ids.length });
+  });
+
+  // Admin: Update VIP Booking status or sync state
+  app.patch('/api/admin/vip-bookings/:id', requireAdminAuth('view_registrations'), (req, res) => {
+    const id = String(req.params.id || '');
+    const booking = store.vipBookings.find((b) => b.id === id);
+    if (!booking) {
+      res.status(404).json({ error: 'VIP booking not found.' });
+      return;
+    }
+    const body = req.body as Record<string, unknown>;
+    if (typeof body.status === 'string' && body.status.trim()) {
+      booking.status = body.status.trim().slice(0, 60);
+    }
+    if (typeof body.sheetSynced === 'boolean') {
+      booking.sheetSynced = body.sheetSynced;
+    }
+    saveStore(store);
+    res.json({ booking });
+  });
+
+  // Admin: Mark VIP Bookings Synced to Google Sheets
+  app.post('/api/admin/vip-bookings/mark-synced', requireAdminAuth('manage_sheets'), (req, res) => {
+    const ids = Array.isArray((req.body as Record<string, unknown>).ids)
+      ? ((req.body as Record<string, unknown>).ids as unknown[]).map(String)
+      : [];
+    for (const b of store.vipBookings) {
+      if (ids.includes(b.id)) {
+        b.sheetSynced = true;
       }
     }
     saveStore(store);

@@ -106,6 +106,10 @@
           "type": "object",
           "description": "TikTok and Facebook community page preview configuration"
         },
+        "vipSettings": {
+          "type": "object",
+          "description": "VIP Fast-Track form toggle, custom copy, and Google Sheets auto-sync webhook URL"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -211,6 +215,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "phone", "office", "status", "createdAt"]
+    },
+    "VipBooking": {
+      "title": "VipBooking",
+      "description": "Private VIP Fast-Track office slot booking readable only by verified administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "vehicle": { "type": "string", "enum": ["Bike", "Rickshaw", "Car"] },
+        "service": { "type": "string", "enum": ["new_id", "id_unblock", "topup_setup"] },
+        "status": { "type": "string", "maxLength": 60 },
+        "sheetAutoSent": { "type": "boolean" },
+        "sheetSynced": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "vehicle", "service", "status", "sheetAutoSent", "sheetSynced", "createdAt"]
     }
   },
   "firestore": {
@@ -245,6 +265,10 @@
     "/topup_requests/{ticketId}": {
       "schema": { "$ref": "#/entities/TopupRequest" },
       "description": "Private top-up appointment tickets (admin read/write, validated create)."
+    },
+    "/vip_bookings/{tokenId}": {
+      "schema": { "$ref": "#/entities/VipBooking" },
+      "description": "Private VIP Fast-Track token bookings (admin read/write, validated create)."
     }
   }
 }

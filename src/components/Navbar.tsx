@@ -48,7 +48,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {t.nav.promotions}
           </a>
           <a
-            href="#hub-cards"
+            href="#vip-fast-track"
             className="hover:text-[#141414] dark:hover:text-[#C0F11C] transition-colors whitespace-nowrap shrink-0"
           >
             {t.nav.hub}

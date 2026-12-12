@@ -271,6 +271,28 @@ export interface Dictionary {
     popupHandleCopied: string;
     popupCloseBtn: string;
   };
+  vipFastTrack: {
+    kicker: string;
+    headline: string;
+    urgencyLine: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    phoneLabel: string;
+    phonePlaceholder: string;
+    vehicleLabel: string;
+    vehicles: { id: 'Bike' | 'Rickshaw' | 'Car'; label: string }[];
+    serviceLabel: string;
+    services: { id: 'new_id' | 'id_unblock' | 'topup_setup'; label: string }[];
+    submitBtn: string;
+    perksLine: string;
+    errorName: string;
+    errorPhone: string;
+    successTitle: string;
+    successSub: string;
+    tokenLabel: string;
+    whatsappOpenBtn: string;
+    bookAnotherBtn: string;
+  };
 }
 
 export const DICTIONARY: Record<Lang, Dictionary> = {
@@ -283,7 +305,7 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
     },
     nav: {
       promotions: 'آفرز',
-      hub: 'رجسٹریشن و سپورٹ',
+      hub: 'ٹاپ اپ سپورٹ',
       challenge: '100 رائیڈز گفٹ',
       topDrivers: 'ٹاپ ڈرائیورز',
       offices: 'لاہور دفاتر',
@@ -377,8 +399,8 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
       },
     },
     hub: {
-      sectionTitle: 'ڈرائیور سروسز اور سپورٹ ہب',
-      sectionSubtitle: 'نئی رجسٹریشن، بلاک آئی ڈی بحالی، اور ٹاپ اپ بینک حل — سب ایک جگہ۔',
+      sectionTitle: 'بینک ٹاپ اپ اور آفس سپورٹ',
+      sectionSubtitle: 'اگر آپ کا ایزی پیسہ، جاز کیش یا کارڈ سے ٹاپ اپ فیل ہو رہا ہے تو آفس وزٹ بُک کریں۔',
       regCard: {
         kicker: '01. نئی ڈرائیور رجسٹریشن',
         title: 'فوری آن لائن رجسٹریشن فارم',
@@ -482,7 +504,7 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
         newAppealBtn: 'نئی اپیل درج کریں',
       },
       topupCard: {
-        kicker: '03. ٹاپ اپ اور بینک اکاؤنٹ سپورٹ',
+        kicker: 'ٹاپ اپ اور بینک اکاؤنٹ سپورٹ',
         title: 'ٹاپ اپ نہیں ہو رہا؟ ہم آپ کا بینک اکاؤنٹ بنوا کر پورا طریقہ سکھائیں گے',
         subtitle:
           'اگر ایزی پیسہ، جاز کیش یا کارڈ سے ٹاپ اپ فیل ہو رہا ہے تو پریشان نہ ہوں — ہماری ٹیم آپ کا نیا بینک اکاؤنٹ کھلوا کر اسٹیپ بائی اسٹیپ ٹاپ اپ کرنا سکھائے گی۔',
@@ -710,6 +732,37 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
       popupHandleCopied: 'کاپی ہو گیا!',
       popupCloseBtn: 'ٹھیک ہے، بند کریں',
     },
+    vipFastTrack: {
+      kicker: 'VIP فاسٹ ٹریک آفس پاس · ترجیحی کاؤنٹر',
+      headline: 'آفس میں لائن لگانے سے بچیں! ابھی اپنا VIP ٹوکن بُک کریں',
+      urgencyLine:
+        'صرف 30 سیکنڈ میں اپنا VIP ٹوکن حاصل کریں اور آفس آتے ہی بغیر انتظار ترجیحی کاؤنٹر اور ویلکم گفٹ پائیں۔',
+      nameLabel: '1. آپ کا نام',
+      namePlaceholder: 'مثلاً علی خان',
+      phoneLabel: '2. موبائل نمبر',
+      phonePlaceholder: '03001234567',
+      vehicleLabel: '3. گاڑی کی قسم',
+      vehicles: [
+        { id: 'Bike', label: 'بائیک' },
+        { id: 'Rickshaw', label: 'رکشہ' },
+        { id: 'Car', label: 'کار' },
+      ],
+      serviceLabel: '4. کام کیا ہے؟',
+      services: [
+        { id: 'new_id', label: 'نئی فری آئی ڈی' },
+        { id: 'id_unblock', label: 'آئی ڈی ان بلاک' },
+        { id: 'topup_setup', label: 'ٹاپ اپ سیٹ اپ' },
+      ],
+      submitBtn: 'VIP سلاٹ بُک کریں اور گفٹ کلیم کریں 🎁',
+      perksLine: 'کوئی لائن نہیں · براہِ راست واٹس ایپ تصدیق · آفس گفٹ شامل',
+      errorName: 'براہِ کرم اپنا درست نام درج کریں۔',
+      errorPhone: 'براہِ کرم درست موبائل نمبر درج کریں (مثلاً 03001234567)۔',
+      successTitle: 'آپ کا VIP ٹوکن محفوظ ہو گیا!',
+      successSub: 'اگر واٹس ایپ خودکار نہ کھلے تو نیچے بٹن دبا کر اپنا VIP ٹوکن اور گفٹ کنفرم کریں:',
+      tokenLabel: 'VIP ٹوکن نمبر',
+      whatsappOpenBtn: 'واٹس ایپ پر VIP ٹوکن بھیجیں',
+      bookAnotherBtn: 'نیا ٹوکن بُک کریں',
+    },
   },
   roman: {
     dir: 'ltr',
@@ -720,7 +773,7 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
     },
     nav: {
       promotions: 'Promotions',
-      hub: 'Register & Support',
+      hub: 'Top-Up Support',
       challenge: '100 Rides Gift',
       topDrivers: 'Top Drivers',
       offices: 'Lahore Offices',
@@ -814,8 +867,8 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
       },
     },
     hub: {
-      sectionTitle: 'Driver Registration & Support Hub',
-      sectionSubtitle: 'Nayi registration, ID unblock tool, aur bank top-up setup — ek hi jagah.',
+      sectionTitle: 'Bank Top-Up & Office Support',
+      sectionSubtitle: 'Agar Easypaisa, JazzCash ya card top-up fail ho raha hai to Lahore office visit book karein.',
       regCard: {
         kicker: '01. Driver Registration',
         title: 'Online Driver Registration Form',
@@ -919,7 +972,7 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
         newAppealBtn: 'Submit Another Appeal',
       },
       topupCard: {
-        kicker: '03. Top-Up Issue Resolver',
+        kicker: 'Top-Up Issue Resolver',
         title: 'Top-Up Nahi Ho Raha? Hum Bank Account Bana Kar Step-by-Step Sikha Kar Bhejein Ge',
         subtitle:
           'Agar aapka top-up fail ho raha hai to pareshan na hon — humari team aapka naya bank account open karwa kar live top-up karne ka mukammal tarika sikhaye gi.',
@@ -1146,6 +1199,37 @@ export const DICTIONARY: Record<Lang, Dictionary> = {
       popupCopyHandle: 'Copy Handle',
       popupHandleCopied: 'Copied!',
       popupCloseBtn: 'Done / Close',
+    },
+    vipFastTrack: {
+      kicker: 'VIP Fast-Track Office Pass · Priority Desk',
+      headline: 'Office Mein Line Lagane Se Bachein! Abhi Apna VIP Token Book Karein',
+      urgencyLine:
+        'Sirf 30 seconds mein apna VIP Token book karein aur office aate hi bina intezar priority counter aur gift claim karein.',
+      nameLabel: '1. Naam',
+      namePlaceholder: 'e.g. Ali Khan',
+      phoneLabel: '2. Mobile Number',
+      phonePlaceholder: '03001234567',
+      vehicleLabel: '3. Gari ki Qisam',
+      vehicles: [
+        { id: 'Bike', label: 'Bike' },
+        { id: 'Rickshaw', label: 'Rickshaw' },
+        { id: 'Car', label: 'Car' },
+      ],
+      serviceLabel: '4. Kaam kya hai?',
+      services: [
+        { id: 'new_id', label: 'New Free ID' },
+        { id: 'id_unblock', label: 'ID Unblock' },
+        { id: 'topup_setup', label: 'Top-up Setup' },
+      ],
+      submitBtn: 'VIP Slot Book Karein & Gift Claim Karein 🎁',
+      perksLine: 'Zero Line Wait · Instant WhatsApp Token · Welcome Gift Included',
+      errorName: 'Barah-e-karam apna poora Naam darj karein.',
+      errorPhone: 'Barah-e-karam sahi Mobile Number darj karein (e.g. 03001234567).',
+      successTitle: 'Aapka VIP Slot Book Ho Gaya!',
+      successSub: 'Agar WhatsApp khud na khule to neeche button daba kar apna VIP token aur gift claim karein:',
+      tokenLabel: 'VIP Token ID',
+      whatsappOpenBtn: 'Open WhatsApp & Claim Gift',
+      bookAnotherBtn: 'Book Another Token',
     },
   },
 };

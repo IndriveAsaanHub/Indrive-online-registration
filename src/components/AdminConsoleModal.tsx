@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import {
   BellRing,
   Check,
+  Code2,
   Copy,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   KeyRound,
   Lock,
@@ -12,12 +14,14 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Send,
   Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   OWNER_ADMIN_EMAIL,
@@ -30,11 +34,13 @@ import {
   fetchTopDriversFirestore,
   fetchTopupRequestsFirestore,
   fetchUnblockRequestsFirestore,
+  fetchVipBookingsFirestore,
   getCachedSheetsAccessToken,
   googleSignInForSheets,
   initGoogleAuth,
   isStaticHosting,
   markRegistrationsSyncedFirestore,
+  markVipBookingsSyncedFirestore,
   savePortalAdminMeta,
   savePortalPublicConfig,
   seedChallengeParticipantsFirestore,
@@ -43,12 +49,14 @@ import {
   signOutGoogle,
   syncDriverToFirestore,
   updateChallengeParticipantFirestore,
+  updateVipBookingFirestore,
   verifyAdminAccess,
 } from '../firebase';
 import {
   DEFAULT_OFFICES,
   DEFAULT_QR_SETTINGS,
   DEFAULT_SOCIAL_PAGES,
+  DEFAULT_VIP_SETTINGS,
   STATIC_FALLBACK_PARTICIPANTS,
   STATIC_FALLBACK_TOP_DRIVERS,
 } from '../data/staticFallback';
@@ -63,6 +71,9 @@ import {
   SocialPagesSettings,
   TopDriverItem,
   VehicleType,
+  VipBookingItem,
+  VipFastTrackSettings,
+  VipServiceType,
 } from '../types';
 import { BrandLogo } from './BrandLogo';
 import {
@@ -71,6 +82,12 @@ import {
   RandomizedActivityItem,
 } from './LiveActivityPopup';
 import { useToast } from './ToastProvider';
+import {
+  VIP_WEBHOOK_ALLOWED_REGEX,
+  dispatchVipToSheetWebhook,
+  isGoogleFormUrl,
+  normalizeVipWebhookInput,
+} from '../utils/sheetWebhook';
 
 interface AdminConsoleModalProps {
   open: boolean;
@@ -79,6 +96,7 @@ interface AdminConsoleModalProps {
 }
 
 type AdminTab =
+  | 'vip'
   | 'registrations'
   | 'drivers'
   | 'challenge'
@@ -172,6 +190,51 @@ function sanitizeSheetCell(val: unknown): string {
   return s;
 }
 
+const VIP_SERVICE_LABELS: Record<VipServiceType, string> = {
+  new_id: 'New Free ID',
+  id_unblock: 'ID Unblock',
+  topup_setup: 'Top-up Setup',
+};
+
+const VIP_STATUS_OPTIONS = [
+  'Booked (Pending Office Visit)',
+  'Visited Office',
+  'ID Activated / Resolved',
+  'Gift Claimed',
+  'No Show',
+];
+
+const GOOGLE_APPS_SCRIPT_CODE = `function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow([
+      'VIP Token',
+      'Date / Time',
+      'Driver Name',
+      'Mobile Number',
+      'Vehicle',
+      'Kaam / Service',
+      'Status',
+      'Source'
+    ]);
+  }
+  var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+  var data = JSON.parse(raw);
+  sheet.appendRow([
+    data.id || data.token || '',
+    data.createdAt || new Date().toISOString(),
+    data.name || '',
+    data.phone || '',
+    data.vehicle || '',
+    data.serviceLabel || data.service || '',
+    data.status || 'Booked (Pending Office Visit)',
+    data.source || 'VIP Fast-Track'
+  ]);
+  return ContentService
+    .createTextOutput(JSON.stringify({ ok: true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
 const ALL_PERMS: { id: AdminPermission; label: string }[] = [
   { id: 'view_registrations', label: 'View Registrations & Tickets' },
   { id: 'manage_drivers', label: 'Manage Top 10 Drivers' },
@@ -208,7 +271,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [authBusy, setAuthBusy] = useState(false);
 
   // Console Data
-  const [activeTab, setActiveTab] = useState<AdminTab>('registrations');
+  const [activeTab, setActiveTab] = useState<AdminTab>('vip');
+  const [vipRows, setVipRows] = useState<VipBookingItem[]>([]);
+  const [vipSettingsDraft, setVipSettingsDraft] =
+    useState<VipFastTrackSettings>(DEFAULT_VIP_SETTINGS);
+  const [vipSaving, setVipSaving] = useState(false);
+  const [vipTestSending, setVipTestSending] = useState(false);
+  const [vipOauthSyncing, setVipOauthSyncing] = useState(false);
+  const [showAppsScriptCode, setShowAppsScriptCode] = useState(false);
   const [registrations, setRegistrations] = useState<AdminRegistrationRow[]>([]);
   const [topDrivers, setTopDrivers] = useState<TopDriverItem[]>([]);
   const [challengeRows, setChallengeRows] = useState<AdminChallengeRow[]>([]);
@@ -295,7 +365,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     if (adminQrTargetKey === 'default' || !selectedOffice) {
       return (
         qrConfigDraft.defaultRegistrationUrl.trim() ||
-        'https://indriveasaanhub.github.io/Indrive-online-registration/#hub-cards'
+        'https://indriveasaanhub.github.io/Indrive-online-registration/#vip-fast-track'
       );
     }
     if (adminQrMode === 'maps') {
@@ -310,7 +380,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     return (
       selectedOffice.customQrUrl?.trim() ||
       qrConfigDraft.defaultRegistrationUrl.trim() ||
-      'https://indriveasaanhub.github.io/Indrive-online-registration/#hub-cards'
+      'https://indriveasaanhub.github.io/Indrive-online-registration/#vip-fast-track'
     );
   };
 
@@ -406,8 +476,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   const loadFirebaseAdminData = async () => {
     try {
-      const [regs, drivers, challenge, unblocks, topups, pubCfg, adminMeta] =
+      const [vips, regs, drivers, challenge, unblocks, topups, pubCfg, adminMeta] =
         await Promise.all([
+          fetchVipBookingsFirestore(),
           fetchRegistrationsFirestore(),
           fetchTopDriversFirestore(),
           fetchChallengeParticipantsFirestore(),
@@ -416,6 +487,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           fetchPortalPublicConfig(),
           fetchPortalAdminMeta(),
         ]);
+      setVipRows(vips);
       setRegistrations(regs);
       setTopDrivers(drivers);
       setChallengeRows(
@@ -440,6 +512,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         if (pubCfg.offices && pubCfg.offices.length > 0) setOfficesDraft(pubCfg.offices);
         if (pubCfg.qrConfig) setQrConfigDraft(pubCfg.qrConfig);
         if (pubCfg.socialPages) setSocialPagesDraft(pubCfg.socialPages);
+        if (pubCfg.vipSettings) setVipSettingsDraft(pubCfg.vipSettings);
       }
       setSpreadsheetId(adminMeta.spreadsheetId || '');
       setFormWebhookUrl(adminMeta.formWebhookUrl || '');
@@ -466,6 +539,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       return;
     }
     const data = await res.json();
+    setVipRows(data.vipBookings || []);
     setRegistrations(data.registrations || []);
     setTopDrivers(data.topDrivers || []);
     setChallengeRows(data.refreshParticipants || []);
@@ -483,6 +557,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       }
       if (data.settings.qrConfig) setQrConfigDraft(data.settings.qrConfig);
       if (data.settings.socialPages) setSocialPagesDraft(data.settings.socialPages);
+      if (data.settings.vipSettings) setVipSettingsDraft(data.settings.vipSettings);
     }
   };
 
@@ -867,6 +942,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             offices: officesDraft,
             qrConfig: qrConfigDraft,
             socialPages: socialPagesDraft,
+            vipSettings: vipSettingsDraft,
           }),
           savePortalAdminMeta(spreadsheetId, formWebhookUrl),
         ]);
@@ -891,6 +967,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         whatsappNumber: whatsappSetting,
         spreadsheetId,
         formWebhookUrl,
+        vipSettings: vipSettingsDraft,
       }),
     });
     const data = await res.json();
@@ -905,11 +982,402 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         offices: officesDraft,
         qrConfig: qrConfigDraft,
         socialPages: socialPagesDraft,
+        vipSettings: vipSettingsDraft,
       }).catch(() => {});
     }
     setStatusMsg('Settings saved.');
     showToast({ type: 'success', title: 'Settings saved.' });
     onPublicDataChanged('backend');
+  };
+
+  const handleSaveVipSettings = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!token) return;
+    setErrorMsg('');
+    setStatusMsg('');
+
+    const cleanHook = normalizeVipWebhookInput(vipSettingsDraft.sheetWebhookUrl || '');
+    if (cleanHook && !VIP_WEBHOOK_ALLOWED_REGEX.test(cleanHook)) {
+      const msg =
+        'Paste a valid Google Apps Script URL (script.google.com/...) OR Google Form Pre-Filled Link (docs.google.com/forms/...).';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: 'Invalid Sheet Sync URL', message: msg });
+      return;
+    }
+    if (cleanHook && isGoogleFormUrl(cleanHook) && !cleanHook.includes('entry.')) {
+      const msg =
+        'For Google Form auto-sync, use "Get pre-filled link" (it contains entry.12345 fields) instead of the plain form link.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: 'Use Pre-Filled Google Form Link', message: msg });
+      return;
+    }
+
+    setVipSaving(true);
+    try {
+      const popupDraft = buildPopupSettingsDraft();
+      const cleanedVip: VipFastTrackSettings = {
+        ...vipSettingsDraft,
+        sheetWebhookUrl: cleanHook,
+        googleSheetUrl: (vipSettingsDraft.googleSheetUrl || '').trim(),
+        headline: (vipSettingsDraft.headline || '').trim(),
+        urgencyLine: (vipSettingsDraft.urgencyLine || '').trim(),
+        submitButtonText: (vipSettingsDraft.submitButtonText || '').trim(),
+      };
+      if (authMode === 'firebase') {
+        await savePortalPublicConfig(whatsappSetting, popupDraft, {
+          offices: officesDraft,
+          qrConfig: qrConfigDraft,
+          socialPages: socialPagesDraft,
+          vipSettings: cleanedVip,
+        });
+        setVipSettingsDraft(cleanedVip);
+        setStatusMsg('VIP Fast-Track & Google Sheet Auto-Sync saved live to Cloud Firestore.');
+        showToast({
+          type: 'success',
+          title: 'VIP & Google Sheet Auto-Sync Saved!',
+          message: cleanedVip.sheetWebhookUrl
+            ? 'New submissions will auto-send to your Google Sheet.'
+            : 'VIP settings updated.',
+        });
+        onPublicDataChanged('firebase');
+        return;
+      }
+
+      const res = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          vipSettings: cleanedVip,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = data.error || 'Failed to save VIP & Sheet settings.';
+        setErrorMsg(msg);
+        showToast({ type: 'error', title: msg });
+        return;
+      }
+      if (data.settings?.vipSettings) {
+        setVipSettingsDraft(data.settings.vipSettings);
+      }
+      if (googleUserEmail) {
+        savePortalPublicConfig(whatsappSetting, popupDraft, {
+          offices: officesDraft,
+          qrConfig: qrConfigDraft,
+          socialPages: socialPagesDraft,
+          vipSettings: cleanedVip,
+        }).catch(() => {});
+      }
+      setStatusMsg('VIP Fast-Track & Google Sheet Auto-Sync saved.');
+      showToast({
+        type: 'success',
+        title: 'VIP & Google Sheet Auto-Sync Saved!',
+      });
+      onPublicDataChanged('backend');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to save VIP settings.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: 'Save failed', message: msg });
+    } finally {
+      setVipSaving(false);
+    }
+  };
+
+  const handleTestVipWebhook = async () => {
+    const cleanHook = normalizeVipWebhookInput(vipSettingsDraft.sheetWebhookUrl || '');
+    if (!cleanHook || !VIP_WEBHOOK_ALLOWED_REGEX.test(cleanHook)) {
+      const msg =
+        'Paste a valid Google Apps Script URL OR Google Form Pre-Filled Link first.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: 'Missing Auto-Sync URL', message: msg });
+      return;
+    }
+    if (isGoogleFormUrl(cleanHook) && !cleanHook.includes('entry.')) {
+      const msg =
+        'Google Form link must be a "Get pre-filled link" with entry.XXXXX field IDs.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: 'Use Pre-Filled Form Link', message: msg });
+      return;
+    }
+    setErrorMsg('');
+    setStatusMsg('');
+    setVipTestSending(true);
+    try {
+      const sent = await dispatchVipToSheetWebhook(cleanHook, {
+        id: 'VIP-TEST01',
+        token: 'VIP-TEST01',
+        createdAt: new Date().toISOString(),
+        name: 'Test Driver (AsaanHub)',
+        phone: '03001234567',
+        vehicle: 'Bike',
+        service: 'new_id',
+        serviceLabel: 'New Free ID',
+        status: 'Test Row (Safe to Delete)',
+        source: 'Admin Panel Test',
+      });
+      if (!sent) {
+        throw new Error('Could not format webhook payload.');
+      }
+      const msg =
+        'Test row sent! Open your Google Sheet in 2–3 seconds to confirm the new row appeared.';
+      setStatusMsg(msg);
+      showToast({ type: 'success', title: 'Test Row Sent to Google Sheet!', message: msg });
+    } catch {
+      const msg = 'Could not reach webhook URL. Verify the link and try again.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: 'Test Failed', message: msg });
+    } finally {
+      setVipTestSending(false);
+    }
+  };
+
+  const handleUpdateVipStatus = async (id: string, nextStatus: string) => {
+    if (!token) return;
+    setErrorMsg('');
+    try {
+      if (authMode === 'firebase') {
+        await updateVipBookingFirestore(id, { status: nextStatus });
+      } else {
+        const res = await fetch(`/api/admin/vip-bookings/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        if (!res.ok) {
+          throw new Error('Could not update VIP status.');
+        }
+      }
+      setVipRows((prev) => prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r)));
+      showToast({ type: 'success', title: `Updated ${id}`, message: nextStatus });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Status update failed.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: msg });
+    }
+  };
+
+  const handleExportVipCsv = () => {
+    const header = [
+      'VIP Token',
+      'Date / Time',
+      'Driver Name',
+      'Mobile Number',
+      'Vehicle',
+      'Kaam / Service',
+      'Status',
+      'Sheet Auto-Sent',
+      'Sheet Synced',
+    ];
+    const escapeCsv = (val: string) => `"${sanitizeSheetCell(val).replace(/"/g, '""')}"`;
+    const lines = [
+      header.map(escapeCsv).join(','),
+      ...vipRows.map((v) =>
+        [
+          v.id,
+          v.createdAt,
+          v.name,
+          v.phone,
+          v.vehicle,
+          VIP_SERVICE_LABELS[v.service] || v.service,
+          v.status,
+          v.sheetAutoSent ? 'Yes' : 'No',
+          v.sheetSynced ? 'Yes' : 'No',
+        ]
+          .map((cell) => escapeCsv(String(cell)))
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `asaanhub-vip-tokens-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast({ type: 'success', title: 'VIP CSV Exported', message: `${vipRows.length} rows downloaded.` });
+  };
+
+  const handleOAuthSyncVipToSheet = async () => {
+    if (!token) return;
+    setErrorMsg('');
+    setStatusMsg('');
+
+    setVipOauthSyncing(true);
+    try {
+      let accessToken = getCachedSheetsAccessToken();
+      if (!accessToken) {
+        const res = await googleSignInForSheets();
+        accessToken = res.accessToken;
+        setGoogleUserEmail(res.user.email || 'Google Connected');
+      }
+
+      let activeSheetId = spreadsheetId.trim();
+      let firstTab = 'Sheet1';
+
+      if (!activeSheetId) {
+        const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            properties: { title: 'inDrive AsaanHub VIP Fast-Track Leads' },
+          }),
+        });
+        const created = await createRes.json();
+        if (!createRes.ok || !created.spreadsheetId) {
+          throw new Error(created.error?.message || 'Failed to create Google Sheet.');
+        }
+        activeSheetId = String(created.spreadsheetId);
+        firstTab = created.sheets?.[0]?.properties?.title || 'Sheet1';
+
+        await fetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+            activeSheetId
+          )}/values/${encodeURIComponent(`${firstTab}!A1`)}?valueInputOption=RAW`,
+          {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              values: [
+                [
+                  'VIP Token',
+                  'Date / Time',
+                  'Driver Name',
+                  'Mobile Number',
+                  'Vehicle',
+                  'Kaam / Service',
+                  'Status',
+                  'Source',
+                ],
+              ],
+            }),
+          }
+        );
+
+        setSpreadsheetId(activeSheetId);
+        const sheetLink = `https://docs.google.com/spreadsheets/d/${activeSheetId}`;
+        const nextVipSettings: VipFastTrackSettings = {
+          ...vipSettingsDraft,
+          googleSheetUrl: vipSettingsDraft.googleSheetUrl?.trim() || sheetLink,
+        };
+        setVipSettingsDraft(nextVipSettings);
+
+        if (authMode === 'firebase') {
+          await Promise.all([
+            savePortalAdminMeta(activeSheetId, formWebhookUrl),
+            savePortalPublicConfig(whatsappSetting, buildPopupSettingsDraft(), {
+              offices: officesDraft,
+              qrConfig: qrConfigDraft,
+              socialPages: socialPagesDraft,
+              vipSettings: nextVipSettings,
+            }),
+          ]);
+        } else {
+          await fetch('/api/admin/settings', {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              spreadsheetId: activeSheetId,
+              vipSettings: nextVipSettings,
+            }),
+          });
+        }
+      } else {
+        const metaRes = await fetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+            activeSheetId
+          )}?fields=sheets.properties.title`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const meta = await metaRes.json();
+        if (!metaRes.ok) {
+          throw new Error(meta.error?.message || 'Could not read spreadsheet metadata.');
+        }
+        firstTab = meta.sheets?.[0]?.properties?.title || 'Sheet1';
+      }
+
+      const unsynced = vipRows.filter((v) => !v.sheetSynced && !v.sheetAutoSent);
+      const targetRows = unsynced.length > 0 ? unsynced : vipRows.filter((v) => !v.sheetSynced);
+
+      if (targetRows.length === 0) {
+        const okMsg =
+          'Google Sheet created & linked! New VIP bookings can be synced here anytime in 1 click.';
+        setStatusMsg(okMsg);
+        showToast({ type: 'success', title: 'Google Sheet Ready', message: okMsg });
+        return;
+      }
+
+      const rows = targetRows.map((v) => [
+        sanitizeSheetCell(v.id),
+        sanitizeSheetCell(v.createdAt),
+        sanitizeSheetCell(v.name),
+        sanitizeSheetCell(v.phone),
+        sanitizeSheetCell(v.vehicle),
+        sanitizeSheetCell(VIP_SERVICE_LABELS[v.service] || v.service),
+        sanitizeSheetCell(v.status),
+        'VIP Fast-Track',
+      ]);
+
+      const appendRes = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+          activeSheetId
+        )}/values/${encodeURIComponent(`${firstTab}!A:H`)}:append?valueInputOption=RAW`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ values: rows }),
+        }
+      );
+      const appendData = await appendRes.json();
+      if (!appendRes.ok) {
+        throw new Error(appendData.error?.message || 'Failed to append VIP rows.');
+      }
+
+      const syncedIds = targetRows.map((v) => v.id);
+      if (authMode === 'firebase') {
+        await markVipBookingsSyncedFirestore(syncedIds);
+      } else {
+        await fetch('/api/admin/vip-bookings/mark-synced', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ ids: syncedIds }),
+        });
+      }
+      setVipRows((prev) =>
+        prev.map((r) => (syncedIds.includes(r.id) ? { ...r, sheetSynced: true } : r))
+      );
+      const okMsg = `Synced ${targetRows.length} VIP token(s) to your Google Sheet!`;
+      setStatusMsg(okMsg);
+      showToast({ type: 'success', title: okMsg });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sheet OAuth sync failed.';
+      setErrorMsg(msg);
+      showToast({ type: 'error', title: msg });
+    } finally {
+      setVipOauthSyncing(false);
+    }
   };
 
   const buildPopupSettingsDraft = (): ActivityPopupSettings => {
@@ -952,6 +1420,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           offices: officesDraft,
           qrConfig: qrConfigDraft,
           socialPages: socialPagesDraft,
+          vipSettings: vipSettingsDraft,
         });
         applyPopupSettingsToForm(draft);
         setStatusMsg('Live Activity Side Popup settings saved to Cloud Firestore.');
@@ -984,6 +1453,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           offices: officesDraft,
           qrConfig: qrConfigDraft,
           socialPages: socialPagesDraft,
+          vipSettings: vipSettingsDraft,
         }).catch(() => {});
       }
       applyPopupSettingsToForm(data.activityPopups);
@@ -1025,6 +1495,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           offices: validOffices,
           qrConfig: qrConfigDraft,
           socialPages: socialPagesDraft,
+          vipSettings: vipSettingsDraft,
         });
         setOfficesDraft(validOffices);
         setStatusMsg('Locations, QR Codes & Social Pages saved live to Cloud Firestore.');
@@ -1065,6 +1536,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           offices: validOffices,
           qrConfig: qrConfigDraft,
           socialPages: socialPagesDraft,
+          vipSettings: vipSettingsDraft,
         }).catch(() => {});
       }
       setStatusMsg('Locations, QR Codes & Social Pages saved.');
@@ -1122,7 +1594,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            properties: { title: 'inDrive AsaanHub Driver Registrations' },
+            properties: { title: 'inDrive AsaanHub VIP Fast-Track Leads' },
           }),
         });
         const created = await createRes.json();
@@ -1145,15 +1617,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             body: JSON.stringify({
               values: [
                 [
-                  'Tracking ID',
-                  'Full Name',
-                  'WhatsApp',
+                  'VIP Token',
+                  'Date / Time',
+                  'Driver Name',
+                  'Mobile Number',
                   'Vehicle',
-                  'License Type',
-                  'City',
-                  'Notes',
+                  'Kaam / Service',
                   'Status',
-                  'Created At',
+                  'Source',
                 ],
               ],
             }),
@@ -1699,6 +2170,20 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 {hasPerm('view_registrations') && (
                   <button
                     type="button"
+                    onClick={() => setActiveTab('vip')}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 ${
+                      activeTab === 'vip'
+                        ? 'bg-[#141414] dark:bg-[#C0F11C] text-[#C0F11C] dark:text-[#141414]'
+                        : 'text-[#141414]/75 dark:text-white/75 hover:text-[#141414] dark:hover:text-white'
+                    }`}
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>VIP Tokens ({vipRows.length})</span>
+                  </button>
+                )}
+                {hasPerm('view_registrations') && (
+                  <button
+                    type="button"
                     onClick={() => setActiveTab('registrations')}
                     className={`min-h-[38px] px-3 rounded-xl text-xs font-bold cursor-pointer ${
                       activeTab === 'registrations'
@@ -1706,7 +2191,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         : 'text-[#141414]/75 dark:text-white/75 hover:text-[#141414] dark:hover:text-white'
                     }`}
                   >
-                    Registrations ({registrations.length})
+                    Legacy Regs ({registrations.length})
                   </button>
                 )}
                 {hasPerm('manage_drivers') && (
@@ -1745,7 +2230,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         : 'text-[#141414]/75 dark:text-white/75 hover:text-[#141414] dark:hover:text-white'
                     }`}
                   >
-                    Unblock & Top-Up Tickets
+                    Top-Up & Appeals
                   </button>
                 )}
                 {hasPerm('manage_campaigns') && (
@@ -1780,13 +2265,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('sheets')}
-                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold cursor-pointer ${
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 ${
                       activeTab === 'sheets'
                         ? 'bg-[#141414] dark:bg-[#C0F11C] text-[#C0F11C] dark:text-[#141414]'
                         : 'text-[#141414]/75 dark:text-white/75 hover:text-[#141414] dark:hover:text-white'
                     }`}
                   >
-                    WhatsApp, Sheets & Settings
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>VIP Sheet & Settings</span>
                   </button>
                 )}
                 {authMode === 'backend' && hasPerm('manage_team') && (
@@ -1828,7 +2314,167 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 </div>
               )}
 
-              {/* Tab 1: Registrations */}
+              {/* Tab 0: VIP Fast-Track Bookings */}
+              {activeTab === 'vip' && (
+                <div className="space-y-4">
+                  {/* Top Summary & Actions */}
+                  <div className="glass-card rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="font-bold text-sm dark:text-white flex items-center gap-1.5">
+                          <Zap className="w-4 h-4 dark:text-[#C0F11C]" />
+                          <span>VIP Fast-Track Token Bookings ({vipRows.length})</span>
+                        </h4>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                            vipSettingsDraft.autoSyncSheet && vipSettingsDraft.sheetWebhookUrl
+                              ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {vipSettingsDraft.autoSyncSheet && vipSettingsDraft.sheetWebhookUrl
+                            ? 'Google Sheet Auto-Sync: ON'
+                            : 'Google Sheet Auto-Sync: Setup Needed'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#141414]/65 dark:text-white/70">
+                        Separated Name &amp; Mobile Number submissions from the top VIP Fast-Track form.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(vipSettingsDraft.googleSheetUrl || spreadsheetId.trim()) && (
+                        <a
+                          href={
+                            vipSettingsDraft.googleSheetUrl?.trim() ||
+                            `https://docs.google.com/spreadsheets/d/${spreadsheetId.trim()}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#222222] border border-[#141414]/15 dark:border-white/15 hover:bg-[#141414]/5 dark:hover:bg-white/10 text-xs font-bold dark:text-[#C0F11C] inline-flex items-center gap-1.5"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Open Google Sheet</span>
+                        </a>
+                      )}
+                      {hasPerm('manage_sheets') && (
+                        <button
+                          type="button"
+                          onClick={handleOAuthSyncVipToSheet}
+                          disabled={vipOauthSyncing}
+                          className="min-h-[38px] px-3.5 rounded-xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${vipOauthSyncing ? 'animate-spin' : ''}`} />
+                          <span>
+                            {vipOauthSyncing
+                              ? 'Syncing...'
+                              : spreadsheetId.trim()
+                                ? 'Sync Pending to Sheet'
+                                : '1-Click Create & Sync Google Sheet'}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleExportVipCsv}
+                        disabled={vipRows.length === 0}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#222222] border border-[#141414]/15 dark:border-white/15 hover:bg-[#141414]/5 dark:hover:bg-white/10 text-xs font-bold dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Export CSV</span>
+                      </button>
+                      {hasPerm('manage_sheets') && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('sheets')}
+                          className="min-h-[38px] px-3.5 rounded-xl bg-[#141414] dark:bg-white/10 text-[#C0F11C] border border-transparent dark:border-[#C0F11C]/30 font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>Auto-Sync Setup</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bookings Table */}
+                  <div className="glass-card rounded-2xl overflow-x-auto">
+                    {vipRows.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-[#141414]/65 dark:text-white/70 space-y-2">
+                        <div>No VIP Fast-Track tokens booked yet.</div>
+                        <div>
+                          When a driver fills out the VIP form (Name + Mobile Number + Vehicle + Kaam), it appears here and auto-syncs to your Google Sheet.
+                        </div>
+                      </div>
+                    ) : (
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-[#141414]/10 dark:border-white/10 bg-[#141414]/5 dark:bg-white/[0.04] text-[#141414]/70 dark:text-[#C0F11C]">
+                            <th className="p-3 text-left">VIP Token</th>
+                            <th className="p-3 text-left">Driver Name</th>
+                            <th className="p-3 text-left">Mobile Number</th>
+                            <th className="p-3 text-left">Vehicle &amp; Kaam</th>
+                            <th className="p-3 text-left">Visit Status</th>
+                            <th className="p-3 text-left">Google Sheet</th>
+                            <th className="p-3 text-left">Date</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#141414]/10 dark:divide-white/10">
+                          {vipRows.map((v) => (
+                            <tr key={v.id}>
+                              <td className="p-3 font-mono font-extrabold dark:text-[#C0F11C] whitespace-nowrap">
+                                {v.id}
+                              </td>
+                              <td className="p-3 font-bold dark:text-white">{v.name}</td>
+                              <td className="p-3 font-mono dark:text-white/85 whitespace-nowrap">
+                                {v.phone}
+                              </td>
+                              <td className="p-3">
+                                <div className="font-bold dark:text-white">{v.vehicle}</div>
+                                <div className="text-[11px] text-[#141414]/70 dark:text-white/70">
+                                  {VIP_SERVICE_LABELS[v.service] || v.service}
+                                </div>
+                              </td>
+                              <td className="p-3">
+                                <select
+                                  value={v.status}
+                                  onChange={(e) => handleUpdateVipStatus(v.id, e.target.value)}
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-white border border-[#141414]/15 text-[11px] font-bold text-[#141414]"
+                                >
+                                  {!VIP_STATUS_OPTIONS.includes(v.status) && (
+                                    <option value={v.status}>{v.status}</option>
+                                  )}
+                                  {VIP_STATUS_OPTIONS.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="p-3 whitespace-nowrap">
+                                {v.sheetSynced || v.sheetAutoSent ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 font-bold text-[11px]">
+                                    <Check className="w-3 h-3" />
+                                    <span>{v.sheetSynced ? 'Synced' : 'Auto-Sent'}</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-bold text-[11px]">
+                                    Pending
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-3 font-mono text-[11px] text-[#141414]/65 dark:text-white/65 whitespace-nowrap">
+                                {v.createdAt ? new Date(v.createdAt).toLocaleString() : 'Just now'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Tab 1: Legacy Registrations */}
               {activeTab === 'registrations' && (
                 <div className="glass-card rounded-2xl overflow-x-auto">
                   <table className="w-full text-xs">
@@ -2498,7 +3144,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               defaultRegistrationUrl: e.target.value,
                             }))
                           }
-                          placeholder="https://indriveasaanhub.github.io/Indrive-online-registration/#hub-cards"
+                          placeholder="https://indriveasaanhub.github.io/Indrive-online-registration/#vip-fast-track"
                           className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
                         />
                       </div>
@@ -3040,15 +3686,275 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 </form>
               )}
 
-              {/* Tab 5: Google Sheets & Form */}
+              {/* Tab 5: VIP Sheet Auto-Sync, Google Sheets & Settings */}
               {activeTab === 'sheets' && (
                 <div className="space-y-4">
+                  {/* Card 1: VIP Fast-Track & Automatic Google Sheet Sync */}
+                  <form onSubmit={handleSaveVipSettings} className="glass-card rounded-2xl p-5 space-y-4 border border-[#C0F11C]/40">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#141414]/10 dark:border-white/10 pb-3.5">
+                      <div>
+                        <h4 className="font-bold text-sm dark:text-white flex items-center gap-2">
+                          <Zap className="w-4 h-4 dark:text-[#C0F11C]" />
+                          <span>VIP Fast-Track Form &amp; Automatic Google Sheet Sync</span>
+                        </h4>
+                        <p className="text-xs text-[#141414]/65 dark:text-white/70 mt-0.5">
+                          Whenever any driver submits Name, Mobile Number, Vehicle &amp; Kaam, data automatically appends as a new row in your Google Sheet.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVipSettingsDraft((prev) => ({ ...prev, enabled: !prev.enabled }))
+                          }
+                          className={`min-h-[36px] px-3 rounded-xl text-xs font-extrabold cursor-pointer ${
+                            vipSettingsDraft.enabled
+                              ? 'bg-[#C0F11C] text-[#141414]'
+                              : 'bg-[#141414]/10 dark:bg-white/10 text-[#141414]/70 dark:text-white/70'
+                          }`}
+                        >
+                          {vipSettingsDraft.enabled ? 'VIP Section: ON' : 'VIP Section: OFF'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVipSettingsDraft((prev) => ({
+                              ...prev,
+                              autoSyncSheet: !prev.autoSyncSheet,
+                            }))
+                          }
+                          className={`min-h-[36px] px-3 rounded-xl text-xs font-extrabold cursor-pointer border ${
+                            vipSettingsDraft.autoSyncSheet
+                              ? 'bg-[#141414] dark:bg-white/15 text-[#C0F11C] border-[#C0F11C]/40'
+                              : 'bg-white dark:bg-[#222222] text-[#141414]/70 dark:text-white/70 border-[#141414]/15 dark:border-white/15'
+                          }`}
+                        >
+                          {vipSettingsDraft.autoSyncSheet ? 'Auto-Sync: ON' : 'Auto-Sync: OFF'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3 Easy Ways Guide — Solving Google Apps Script "Unverified App" Screen */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300/70 dark:border-emerald-500/35 p-3.5 space-y-2">
+                        <div className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
+                          Option 1: Easiest (1-Click Sync · Zero Script)
+                        </div>
+                        <p className="text-[11px] text-emerald-900/80 dark:text-white/75 leading-relaxed">
+                          No Apps Script needed! Click the button below to create your Google Sheet and push all VIP tokens directly in one click.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleOAuthSyncVipToSheet}
+                          disabled={vipOauthSyncing}
+                          className="w-full min-h-[36px] px-3 rounded-xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-[11px] cursor-pointer disabled:opacity-50"
+                        >
+                          {vipOauthSyncing
+                            ? 'Syncing...'
+                            : spreadsheetId.trim()
+                              ? 'Sync VIP Tokens to Sheet Now'
+                              : '1-Click Create & Sync Google Sheet'}
+                        </button>
+                      </div>
+
+                      <div className="rounded-2xl bg-[#C0F11C]/12 dark:bg-white/[0.04] border border-[#141414]/15 dark:border-[#C0F11C]/30 p-3.5 space-y-1.5">
+                        <div className="text-xs font-extrabold text-[#141414] dark:text-[#C0F11C]">
+                          Option 2: Auto-Sync via Google Form (No Warning!)
+                        </div>
+                        <p className="text-[11px] text-[#141414]/80 dark:text-white/75 leading-relaxed">
+                          Want automatic live rows WITHOUT the &quot;unverified app&quot; popup? Make a 4-question Google Form (Token, Name, Mobile, Vehicle &amp; Kaam), link its Responses to your Sheet, click <strong>&hellip; &rarr; Get pre-filled link</strong>, and paste it below!
+                        </p>
+                      </div>
+
+                      <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300/70 dark:border-amber-500/35 p-3.5 space-y-1.5">
+                        <div className="text-xs font-extrabold text-amber-900 dark:text-amber-300">
+                          Option 3: Apps Script &quot;Unsafe&quot; Screen Fix
+                        </div>
+                        <p className="text-[11px] text-amber-950/80 dark:text-white/75 leading-relaxed">
+                          Seeing <em>&quot;Google hasn&apos;t verified this app&quot;</em>? That&apos;s normal for your own Gmail script. Click <strong>Advanced &rarr; Go to Untitled project (unsafe) &rarr; Allow</strong> (only you see it once, drivers never see it).
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold mb-1">
+                          Auto-Sync URL (Google Form Pre-Filled Link OR Apps Script Web App URL)
+                        </label>
+                        <input
+                          type="url"
+                          value={vipSettingsDraft.sheetWebhookUrl}
+                          onChange={(e) =>
+                            setVipSettingsDraft((prev) => ({
+                              ...prev,
+                              sheetWebhookUrl: e.target.value,
+                            }))
+                          }
+                          placeholder="https://docs.google.com/forms/... OR https://script.google.com/macros/s/.../exec"
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                        />
+                        <p className="text-[11px] text-[#141414]/60 dark:text-white/60 mt-1">
+                          {isGoogleFormUrl(vipSettingsDraft.sheetWebhookUrl)
+                            ? 'Google Form Auto-Sync detected — zero Apps Script authorization needed!'
+                            : 'Supports Google Form pre-filled links (entry.XXXXX) and Google Apps Script Web App URLs.'}
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold mb-1">
+                          Google Sheet Link (Quick Open Reference · Optional)
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            type="url"
+                            value={vipSettingsDraft.googleSheetUrl || ''}
+                            onChange={(e) =>
+                              setVipSettingsDraft((prev) => ({
+                                ...prev,
+                                googleSheetUrl: e.target.value,
+                              }))
+                            }
+                            placeholder="https://docs.google.com/spreadsheets/d/..."
+                            className="flex-1 min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
+                          />
+                          {((vipSettingsDraft.googleSheetUrl || '').startsWith('https://docs.google.com/spreadsheets/') ||
+                            spreadsheetId.trim()) && (
+                            <a
+                              href={
+                                (vipSettingsDraft.googleSheetUrl || '').startsWith('https://docs.google.com/spreadsheets/')
+                                  ? vipSettingsDraft.googleSheetUrl || '#'
+                                  : `https://docs.google.com/spreadsheets/d/${spreadsheetId.trim()}`
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[42px] px-3 rounded-xl bg-[#141414]/5 dark:bg-white/10 hover:bg-[#141414]/10 dark:hover:bg-white/15 text-xs font-bold inline-flex items-center gap-1 dark:text-[#C0F11C]"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Open</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Ready-Made Google Apps Script Accordion */}
+                    <div className="rounded-2xl bg-[#141414]/[0.04] dark:bg-white/[0.04] border border-[#141414]/10 dark:border-white/10 p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-bold dark:text-white">
+                          <Code2 className="w-4 h-4 dark:text-[#C0F11C]" />
+                          <span>Option 3 Script: Ready-Made Google Apps Script (If using Apps Script)</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => copyText('apps-script', GOOGLE_APPS_SCRIPT_CODE)}
+                            className="min-h-[32px] px-3 rounded-lg bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedKey === 'apps-script' ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{copiedKey === 'apps-script' ? 'Script Copied!' : 'Copy Script'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowAppsScriptCode((prev) => !prev)}
+                            className="min-h-[32px] px-3 rounded-lg bg-white dark:bg-[#222222] border border-[#141414]/15 dark:border-white/15 text-[11px] font-bold dark:text-white cursor-pointer"
+                          >
+                            {showAppsScriptCode ? 'Hide Code' : 'View Code'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {showAppsScriptCode && (
+                        <pre className="rounded-xl bg-[#141414] text-[#C0F11C] p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                          {GOOGLE_APPS_SCRIPT_CODE}
+                        </pre>
+                      )}
+                    </div>
+
+                    {/* Optional Custom VIP Copy Overrides */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">
+                          Custom Headline (Leave blank for bilingual default)
+                        </label>
+                        <input
+                          type="text"
+                          value={vipSettingsDraft.headline || ''}
+                          onChange={(e) =>
+                            setVipSettingsDraft((prev) => ({ ...prev, headline: e.target.value }))
+                          }
+                          placeholder="Office Mein Line Lagane Se Bachein!..."
+                          className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">
+                          Custom Urgency Sub-Line
+                        </label>
+                        <input
+                          type="text"
+                          value={vipSettingsDraft.urgencyLine || ''}
+                          onChange={(e) =>
+                            setVipSettingsDraft((prev) => ({
+                              ...prev,
+                              urgencyLine: e.target.value,
+                            }))
+                          }
+                          placeholder="Form bharein, VIP Token lein aur foran office aayein..."
+                          className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">
+                          Custom Submit Button Text
+                        </label>
+                        <input
+                          type="text"
+                          value={vipSettingsDraft.submitButtonText || ''}
+                          onChange={(e) =>
+                            setVipSettingsDraft((prev) => ({
+                              ...prev,
+                              submitButtonText: e.target.value,
+                            }))
+                          }
+                          placeholder="VIP Slot Book Karein & Gift Claim Karein"
+                          className="w-full min-h-[38px] px-3 rounded-xl bg-white border border-[#141414]/15 text-xs text-[#141414]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleTestVipWebhook}
+                        disabled={vipTestSending || !vipSettingsDraft.sheetWebhookUrl.trim()}
+                        className="min-h-[40px] px-4 rounded-xl bg-white dark:bg-[#222222] border border-[#141414]/20 dark:border-white/20 hover:bg-[#141414]/5 dark:hover:bg-white/10 text-xs font-bold dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Send className="w-3.5 h-3.5 dark:text-[#C0F11C]" />
+                        <span>{vipTestSending ? 'Sending Test Row...' : 'Send Test Row to Google Sheet'}</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={vipSaving}
+                        className="min-h-[42px] px-5 rounded-xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-xs cursor-pointer"
+                      >
+                        {vipSaving ? 'Saving Live...' : 'Save VIP & Sheet Auto-Sync Live'}
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* Card 2: Google OAuth Batch Export */}
                   <div className="glass-card rounded-2xl p-5 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
                         <FileSpreadsheet className="w-5 h-5 dark:text-[#C0F11C]" />
                         <div>
-                          <h4 className="font-bold text-sm dark:text-white">Google Sheets Integration</h4>
+                          <h4 className="font-bold text-sm dark:text-white">Google Sheets OAuth Sync (Manual / Batch)</h4>
                           <p className="text-xs text-[#141414]/65 dark:text-white/70">
                             {googleUserEmail
                               ? `Signed in as ${googleUserEmail}`
@@ -3089,7 +3995,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           setSheetsConfirm({
                             action: 'create',
                             summary:
-                              'Create a new Google Spreadsheet titled "inDrive AsaanHub Driver Registrations" and write the header columns?',
+                              'Create a new Google Spreadsheet titled "inDrive AsaanHub VIP Fast-Track Leads" and write the header columns?',
                           })
                         }
                         className="min-h-[42px] px-4 rounded-xl bg-[#C0F11C] hover:bg-[#aee008] text-[#141414] font-extrabold text-xs cursor-pointer"
@@ -3099,22 +4005,34 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => {
-                          const unsyncedCount = registrations.filter((r) => !r.sheetSynced).length;
-                          setSheetsConfirm({
-                            action: 'append',
-                            summary: `Append ${unsyncedCount} unsynced driver registration row(s) to Spreadsheet ID "${spreadsheetId || '(unset)'}" using RAW mode?`,
-                          });
-                        }}
-                        className="min-h-[42px] px-4 rounded-xl bg-[#141414] dark:bg-white/10 hover:bg-[#242424] dark:hover:bg-white/15 text-[#C0F11C] border border-transparent dark:border-[#C0F11C]/30 font-extrabold text-xs cursor-pointer"
+                        onClick={handleOAuthSyncVipToSheet}
+                        disabled={vipOauthSyncing || vipRows.length === 0}
+                        className="min-h-[42px] px-4 rounded-xl bg-[#141414] dark:bg-white/10 hover:bg-[#242424] dark:hover:bg-white/15 text-[#C0F11C] border border-transparent dark:border-[#C0F11C]/30 font-extrabold text-xs cursor-pointer disabled:opacity-50"
                       >
-                        Append Unsynced Rows ({registrations.filter((r) => !r.sheetSynced).length})
+                        Sync Unsynced VIP Tokens ({vipRows.filter((v) => !v.sheetSynced).length})
                       </button>
+
+                      {registrations.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const unsyncedCount = registrations.filter((r) => !r.sheetSynced).length;
+                            setSheetsConfirm({
+                              action: 'append',
+                              summary: `Append ${unsyncedCount} unsynced legacy registration row(s) to Spreadsheet ID "${spreadsheetId || '(unset)'}" using RAW mode?`,
+                            });
+                          }}
+                          className="min-h-[42px] px-4 rounded-xl border border-[#141414]/15 dark:border-white/20 text-xs font-bold dark:text-white cursor-pointer"
+                        >
+                          Sync Legacy Regs ({registrations.filter((r) => !r.sheetSynced).length})
+                        </button>
+                      )}
                     </div>
                   </div>
 
+                  {/* Card 3: Support WhatsApp & Legacy Webhook Settings */}
                   <form onSubmit={handleSaveSettings} className="glass-card rounded-2xl p-5 space-y-3.5">
-                    <h4 className="font-bold text-sm dark:text-white">Portal Settings & Webhook Allowlist</h4>
+                    <h4 className="font-bold text-sm dark:text-white">Support WhatsApp &amp; Spreadsheet ID</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-bold mb-1">
@@ -3124,32 +4042,32 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           type="text"
                           value={whatsappSetting}
                           onChange={(e) => setWhatsappSetting(e.target.value)}
-                          className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs"
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-bold mb-1">
-                          Google Spreadsheet ID
+                          Google Spreadsheet ID (For OAuth Sync)
                         </label>
                         <input
                           type="text"
                           value={spreadsheetId}
                           onChange={(e) => setSpreadsheetId(e.target.value)}
                           placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"
-                          className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs"
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
                         />
                       </div>
                     </div>
                     <div>
                       <label className="block text-xs font-bold mb-1">
-                        Google Apps Script / Form Webhook URL (Optional)
+                        Legacy Fallback Webhook URL (Optional)
                       </label>
                       <input
                         type="url"
                         value={formWebhookUrl}
                         onChange={(e) => setFormWebhookUrl(e.target.value)}
                         placeholder="https://script.google.com/macros/s/.../exec"
-                        className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs"
+                        className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#141414]/15 font-mono text-xs text-[#141414]"
                       />
                       <p className="text-[11px] text-[#141414]/60 dark:text-white/60 mt-1">
                         Allowed HTTPS hosts: script.google.com, docs.google.com, hooks.zapier.com, hook.*.make.com

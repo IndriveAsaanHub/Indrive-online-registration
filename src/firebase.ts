@@ -37,11 +37,15 @@ import type {
   SocialPagesSettings,
   TopDriverItem,
   VehicleType,
+  VipBookingItem,
+  VipFastTrackSettings,
+  VipServiceType,
 } from './types';
 import {
   DEFAULT_OFFICES,
   DEFAULT_QR_SETTINGS,
   DEFAULT_SOCIAL_PAGES,
+  DEFAULT_VIP_SETTINGS,
 } from './data/staticFallback';
 
 export const OWNER_ADMIN_EMAIL = 'salaarmirza27@gmail.com';
@@ -250,7 +254,7 @@ export async function signOutGoogle(): Promise<void> {
   cachedAccessToken = null;
 }
 
-export function generateTrackingId(prefix: 'REG' | 'UNB' | 'TOP' | 'REF'): string {
+export function generateTrackingId(prefix: 'REG' | 'UNB' | 'TOP' | 'REF' | 'VIP'): string {
   const bytes = new Uint8Array(4);
   crypto.getRandomValues(bytes);
   const code = Array.from(bytes)
@@ -393,6 +397,7 @@ export interface PortalPublicConfigData {
   offices?: OfficeLocation[];
   qrConfig?: QrPortalSettings;
   socialPages?: SocialPagesSettings;
+  vipSettings?: VipFastTrackSettings;
 }
 
 function sanitizeOfficesInput(raw: unknown): OfficeLocation[] {
@@ -471,6 +476,41 @@ function sanitizeSocialPagesInput(raw: unknown): SocialPagesSettings {
   };
 }
 
+function isAllowedWebhookUrlString(raw: string): boolean {
+  if (!raw) return true;
+  return /^https:\/\/(script\.google\.com|docs\.google\.com|hooks\.zapier\.com|hook\.[a-z0-9-]+\.make\.com)\/.+/.test(
+    raw
+  );
+}
+
+function sanitizeVipSettingsInput(raw: unknown): VipFastTrackSettings {
+  if (!raw || typeof raw !== 'object') return DEFAULT_VIP_SETTINGS;
+  const obj = raw as Record<string, unknown>;
+  const rawWebhook = String(obj.sheetWebhookUrl ?? '')
+    .replace(/[\r\n]+/g, '')
+    .trim()
+    .slice(0, 800);
+  const rawSheetUrl = String(obj.googleSheetUrl ?? '')
+    .replace(/[\r\n]+/g, '')
+    .trim()
+    .slice(0, 600);
+  return {
+    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_VIP_SETTINGS.enabled,
+    autoSyncSheet:
+      typeof obj.autoSyncSheet === 'boolean'
+        ? obj.autoSyncSheet
+        : DEFAULT_VIP_SETTINGS.autoSyncSheet,
+    sheetWebhookUrl: isAllowedWebhookUrlString(rawWebhook) ? rawWebhook : '',
+    googleSheetUrl:
+      rawSheetUrl === '' || /^https:\/\/(docs|sheets)\.google\.com\/.+/.test(rawSheetUrl)
+        ? rawSheetUrl
+        : '',
+    headline: String(obj.headline ?? '').trim().slice(0, 160),
+    urgencyLine: String(obj.urgencyLine ?? '').trim().slice(0, 260),
+    submitButtonText: String(obj.submitButtonText ?? '').trim().slice(0, 100),
+  };
+}
+
 function mapPortalPublicDoc(data: Record<string, unknown>): PortalPublicConfigData {
   return {
     whatsappNumber: String(data.whatsappNumber || '923001234567'),
@@ -478,6 +518,7 @@ function mapPortalPublicDoc(data: Record<string, unknown>): PortalPublicConfigDa
     offices: data.offices ? sanitizeOfficesInput(data.offices) : undefined,
     qrConfig: data.qrConfig ? sanitizeQrConfigInput(data.qrConfig) : undefined,
     socialPages: data.socialPages ? sanitizeSocialPagesInput(data.socialPages) : undefined,
+    vipSettings: data.vipSettings ? sanitizeVipSettingsInput(data.vipSettings) : undefined,
   };
 }
 
@@ -519,6 +560,7 @@ export async function savePortalPublicConfig(
     offices?: OfficeLocation[];
     qrConfig?: QrPortalSettings;
     socialPages?: SocialPagesSettings;
+    vipSettings?: VipFastTrackSettings;
   }
 ): Promise<void> {
   if (!dbInstance) throw new Error('Firestore not initialized');
@@ -534,7 +576,7 @@ export async function savePortalPublicConfig(
     .slice(0, 50);
 
   let currentExisting: PortalPublicConfigData | null = null;
-  if (!extras?.offices || !extras?.qrConfig || !extras?.socialPages) {
+  if (!extras?.offices || !extras?.qrConfig || !extras?.socialPages || !extras?.vipSettings) {
     currentExisting = await fetchPortalPublicConfig().catch(() => null);
   }
 
@@ -561,6 +603,10 @@ export async function savePortalPublicConfig(
     extras?.socialPages ?? currentExisting?.socialPages ?? DEFAULT_SOCIAL_PAGES
   );
 
+  const vipToSave = sanitizeVipSettingsInput(
+    extras?.vipSettings ?? currentExisting?.vipSettings ?? DEFAULT_VIP_SETTINGS
+  );
+
   try {
     await setDoc(doc(dbInstance, 'portal_config', 'public'), {
       whatsappNumber: safeWa,
@@ -568,7 +614,10 @@ export async function savePortalPublicConfig(
         enabled: Boolean(activityPopups.enabled),
         intervalSeconds: Math.max(4, Math.min(120, Math.round(activityPopups.intervalSeconds || 9))),
         durationSeconds: Math.max(3, Math.min(20, Math.round(activityPopups.durationSeconds || 5))),
-        enabledTypes: (activityPopups.enabledTypes || []).slice(0, 5),
+        enabledTypes: (Array.isArray(activityPopups.enabledTypes)
+          ? activityPopups.enabledTypes.map(String)
+          : []
+        ).slice(0, 5),
         customNames: names.length > 0 ? names : ['Ahmad'],
         customCities: cities.length > 0 ? cities : ['Lahore'],
       },
@@ -577,9 +626,10 @@ export async function savePortalPublicConfig(
         enabled: qrToSave.enabled,
         showOnOfficeCards: qrToSave.showOnOfficeCards,
         defaultRegistrationUrl: qrToSave.defaultRegistrationUrl,
-        registrationLabel: qrToSave.registrationLabel || 'Direct Registration & Office QR',
+        registrationLabel: qrToSave.registrationLabel || 'VIP Fast-Track Booking & Office QR',
       },
       socialPages: socialToSave,
+      vipSettings: vipToSave,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1001,5 +1051,86 @@ export async function fetchTopupRequestsFirestore() {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'topup_requests');
+  }
+}
+
+export async function createVipBookingFirestore(input: {
+  id: string;
+  name: string;
+  phone: string;
+  vehicle: VehicleType;
+  service: VipServiceType;
+  sheetAutoSent: boolean;
+}): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  try {
+    await setDoc(doc(dbInstance, 'vip_bookings', input.id), {
+      name: input.name.trim().slice(0, 80),
+      phone: input.phone.trim().slice(0, 24),
+      vehicle: input.vehicle,
+      service: input.service,
+      status: 'Booked (Pending Office Visit)',
+      sheetAutoSent: Boolean(input.sheetAutoSent),
+      sheetSynced: false,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `vip_bookings/${input.id}`);
+  }
+}
+
+export async function fetchVipBookingsFirestore(): Promise<VipBookingItem[]> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  try {
+    const q = query(
+      collection(dbInstance, 'vip_bookings'),
+      orderBy('createdAt', 'desc'),
+      limit(150)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        name: String(data.name || ''),
+        phone: String(data.phone || ''),
+        vehicle: (data.vehicle as VehicleType) || 'Bike',
+        service: (data.service as VipServiceType) || 'new_id',
+        status: String(data.status || 'Booked (Pending Office Visit)'),
+        sheetAutoSent: Boolean(data.sheetAutoSent),
+        sheetSynced: Boolean(data.sheetSynced),
+        createdAt: formatFirestoreTimestamp(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'vip_bookings');
+  }
+}
+
+export async function updateVipBookingFirestore(
+  id: string,
+  patch: { status?: string; sheetSynced?: boolean; sheetAutoSent?: boolean }
+): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  const payload: Record<string, unknown> = {};
+  if (patch.status !== undefined) payload.status = patch.status.trim().slice(0, 60);
+  if (patch.sheetSynced !== undefined) payload.sheetSynced = Boolean(patch.sheetSynced);
+  if (patch.sheetAutoSent !== undefined) payload.sheetAutoSent = Boolean(patch.sheetAutoSent);
+  if (Object.keys(payload).length === 0) return;
+  try {
+    await updateDoc(doc(dbInstance, 'vip_bookings', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `vip_bookings/${id}`);
+  }
+}
+
+export async function markVipBookingsSyncedFirestore(ids: string[]): Promise<void> {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  for (const id of ids) {
+    try {
+      await updateDoc(doc(dbInstance, 'vip_bookings', id), { sheetSynced: true });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `vip_bookings/${id}`);
+    }
   }
 }

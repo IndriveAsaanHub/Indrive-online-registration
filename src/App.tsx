@@ -9,9 +9,11 @@ import {
   QrPortalSettings,
   SocialPagesSettings,
   TopDriverItem,
+  VipFastTrackSettings,
 } from './types';
 import { ScrollMotionBackdrop } from './components/ScrollMotionBackdrop';
 import { Navbar } from './components/Navbar';
+import { VipFastTrackSection } from './components/VipFastTrackSection';
 import { HeroSection } from './components/HeroSection';
 import { TrustAndTrackerSection } from './components/TrustAndTrackerSection';
 import { HubCardsSection } from './components/HubCardsSection';
@@ -29,6 +31,7 @@ import {
   DEFAULT_OFFICES,
   DEFAULT_QR_SETTINGS,
   DEFAULT_SOCIAL_PAGES,
+  DEFAULT_VIP_SETTINGS,
   STATIC_FALLBACK_PARTICIPANTS,
   STATIC_FALLBACK_TOP_DRIVERS,
 } from './data/staticFallback';
@@ -49,6 +52,7 @@ export default function App() {
   const [offices, setOffices] = useState<OfficeLocation[]>(DEFAULT_OFFICES);
   const [qrConfig, setQrConfig] = useState<QrPortalSettings>(DEFAULT_QR_SETTINGS);
   const [socialPages, setSocialPages] = useState<SocialPagesSettings>(DEFAULT_SOCIAL_PAGES);
+  const [vipSettings, setVipSettings] = useState<VipFastTrackSettings>(DEFAULT_VIP_SETTINGS);
   const [topDrivers, setTopDrivers] = useState<TopDriverItem[]>(STATIC_FALLBACK_TOP_DRIVERS);
   const [challengeParticipants, setChallengeParticipants] = useState<
     PublicChallengeParticipant[]
@@ -88,6 +92,7 @@ export default function App() {
         if (pubCfg.offices && pubCfg.offices.length > 0) setOffices(pubCfg.offices);
         if (pubCfg.qrConfig) setQrConfig(pubCfg.qrConfig);
         if (pubCfg.socialPages) setSocialPages(pubCfg.socialPages);
+        if (pubCfg.vipSettings) setVipSettings(pubCfg.vipSettings);
       }
       if (participants.length > 0) {
         firebaseChallengeSyncedRef.current = true;
@@ -130,6 +135,7 @@ export default function App() {
         if (data.offices && data.offices.length > 0) setOffices(data.offices);
         if (data.qrConfig) setQrConfig(data.qrConfig);
         if (data.socialPages) setSocialPages(data.socialPages);
+        if (data.vipSettings) setVipSettings(data.vipSettings);
       }
       if (
         Array.isArray(data.refreshParticipants) &&
@@ -173,6 +179,7 @@ export default function App() {
           if (data.offices && data.offices.length > 0) setOffices(data.offices);
           if (data.qrConfig) setQrConfig(data.qrConfig);
           if (data.socialPages) setSocialPages(data.socialPages);
+          if (data.vipSettings) setVipSettings(data.vipSettings);
         }
         if (
           Array.isArray(data.refreshParticipants) &&
@@ -220,6 +227,7 @@ export default function App() {
             if (pubCfg.offices && pubCfg.offices.length > 0) setOffices(pubCfg.offices);
             if (pubCfg.qrConfig) setQrConfig(pubCfg.qrConfig);
             if (pubCfg.socialPages) setSocialPages(pubCfg.socialPages);
+            if (pubCfg.vipSettings) setVipSettings(pubCfg.vipSettings);
           });
 
           unsubDrivers = subscribeToTopDrivers(
@@ -288,6 +296,13 @@ export default function App() {
           />
 
           <main className="flex-1">
+            <VipFastTrackSection
+              lang={lang}
+              t={t}
+              whatsappNumber={whatsappNumber}
+              vipSettings={vipSettings}
+            />
+
             <HeroSection lang={lang} t={t} whatsappNumber={whatsappNumber} />
 
             <TrustAndTrackerSection t={t} />

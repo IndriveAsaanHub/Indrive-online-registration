@@ -37,167 +37,22 @@ service cloud.firestore {
       );
     }
 
-    function isValidTopDriver(data) {
-      return data.keys().hasAll(['name', 'city', 'vehicle', 'ridesCompleted', 'rating', 'level', 'rank']) &&
-        data.keys().hasOnly(['name', 'city', 'vehicle', 'ridesCompleted', 'rating', 'level', 'rank', 'avatarUrl', 'updatedAt']) &&
-        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
-        data.city is string && data.city.size() >= 2 && data.city.size() <= 40 &&
-        data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
-        data.ridesCompleted is int && data.ridesCompleted >= 0 && data.ridesCompleted <= 100000 &&
-        (data.rating is float || data.rating is int) && data.rating >= 1 && data.rating <= 5 &&
-        data.level in ['Legend', 'Platinum', 'Gold', 'Silver', 'Bronze'] &&
-        data.rank is int && data.rank >= 1 && data.rank <= 100 &&
-        (!data.keys().hasAny(['avatarUrl']) || (data.avatarUrl is string && data.avatarUrl.size() <= 300)) &&
-        (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp);
-    }
-
-    function isValidAdminUser(data) {
-      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
-        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
-        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
-        data.role in ['super_admin', 'staff'] &&
-        data.createdAt is timestamp;
-    }
-
-    function isValidPopupConfig(popups) {
-      return popups is map &&
-        popups.keys().hasAll(['enabled', 'intervalSeconds', 'durationSeconds', 'enabledTypes', 'customNames', 'customCities']) &&
-        popups.keys().hasOnly(['enabled', 'intervalSeconds', 'durationSeconds', 'enabledTypes', 'customNames', 'customCities']) &&
-        popups.enabled is bool &&
-        popups.intervalSeconds is int && popups.intervalSeconds >= 4 && popups.intervalSeconds <= 120 &&
-        popups.durationSeconds is int && popups.durationSeconds >= 3 && popups.durationSeconds <= 20 &&
-        popups.enabledTypes is list && popups.enabledTypes.size() <= 5 &&
-        (popups.enabledTypes.size() == 0 || popups.enabledTypes[0] is string) &&
-        popups.customNames is list && popups.customNames.size() >= 1 && popups.customNames.size() <= 50 &&
-        popups.customNames[0] is string &&
-        popups.customCities is list && popups.customCities.size() >= 1 && popups.customCities.size() <= 50 &&
-        popups.customCities[0] is string;
-    }
-
-    function isValidQrConfig(qr) {
-      return qr is map &&
-        qr.keys().hasAll(['enabled', 'showOnOfficeCards', 'defaultRegistrationUrl']) &&
-        qr.keys().hasOnly(['enabled', 'showOnOfficeCards', 'defaultRegistrationUrl', 'registrationLabel']) &&
-        qr.enabled is bool &&
-        qr.showOnOfficeCards is bool &&
-        qr.defaultRegistrationUrl is string && qr.defaultRegistrationUrl.size() <= 400 &&
-        (!qr.keys().hasAny(['registrationLabel']) || (qr.registrationLabel is string && qr.registrationLabel.size() <= 100));
-    }
-
-    function isValidSocialPageItem(item) {
-      return item is map &&
-        item.keys().hasAll(['enabled', 'pageName', 'handle', 'url', 'tagline', 'followersText', 'highlightText']) &&
-        item.keys().hasOnly(['enabled', 'pageName', 'handle', 'url', 'tagline', 'followersText', 'highlightText']) &&
-        item.enabled is bool &&
-        item.pageName is string && item.pageName.size() >= 1 && item.pageName.size() <= 80 &&
-        item.handle is string && item.handle.size() >= 1 && item.handle.size() <= 80 &&
-        item.url is string && item.url.size() >= 1 && item.url.size() <= 400 &&
-        item.tagline is string && item.tagline.size() <= 240 &&
-        item.followersText is string && item.followersText.size() <= 80 &&
-        item.highlightText is string && item.highlightText.size() <= 80;
-    }
-
-    function isValidSocialPages(social) {
-      return social is map &&
-        social.keys().hasAll(['tiktok', 'facebook']) &&
-        social.keys().hasOnly(['tiktok', 'facebook']) &&
-        isValidSocialPageItem(social.tiktok) &&
-        isValidSocialPageItem(social.facebook);
-    }
-
-    function isValidOfficeItem(office) {
-      return office is map &&
-        office.keys().hasAll(['id', 'name', 'area', 'address', 'landmark', 'timings', 'gps', 'phone', 'mapsUrl']) &&
-        office.keys().hasOnly(['id', 'name', 'area', 'address', 'landmark', 'timings', 'gps', 'phone', 'mapsUrl', 'customQrUrl']) &&
-        office.id is string && office.id.size() >= 1 && office.id.size() <= 60 &&
-        office.name is string && office.name.size() >= 1 && office.name.size() <= 100 &&
-        office.area is string && office.area.size() <= 100 &&
-        office.address is string && office.address.size() >= 1 && office.address.size() <= 240 &&
-        office.landmark is string && office.landmark.size() <= 140 &&
-        office.timings is string && office.timings.size() <= 100 &&
-        office.gps is string && office.gps.size() <= 60 &&
-        office.phone is string && office.phone.size() <= 30 &&
-        office.mapsUrl is string && office.mapsUrl.size() <= 400 &&
-        (!office.keys().hasAny(['customQrUrl']) || (office.customQrUrl is string && office.customQrUrl.size() <= 400));
-    }
-
-    function isValidOfficesList(offices) {
-      return offices is list &&
-        offices.size() <= 20 &&
-        (offices.size() == 0 || isValidOfficeItem(offices[0]));
-    }
-
-    function isValidPublicConfig(data) {
-      return data.keys().hasAll(['whatsappNumber', 'activityPopups', 'updatedAt']) &&
-        data.keys().hasOnly(['whatsappNumber', 'activityPopups', 'offices', 'qrConfig', 'socialPages', 'updatedAt']) &&
-        data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 &&
-        isValidPopupConfig(data.activityPopups) &&
-        (!data.keys().hasAny(['offices']) || isValidOfficesList(data.offices)) &&
-        (!data.keys().hasAny(['qrConfig']) || isValidQrConfig(data.qrConfig)) &&
-        (!data.keys().hasAny(['socialPages']) || isValidSocialPages(data.socialPages)) &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidAdminMeta(data) {
-      return data.keys().hasAll(['spreadsheetId', 'updatedAt']) &&
-        data.keys().hasOnly(['spreadsheetId', 'formWebhookUrl', 'updatedAt']) &&
-        data.spreadsheetId is string && data.spreadsheetId.size() <= 120 &&
-        (!data.keys().hasAny(['formWebhookUrl']) || (data.formWebhookUrl is string && data.formWebhookUrl.size() <= 300)) &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidChallengeParticipant(data) {
-      return data.keys().hasAll(['firstName', 'vehicle', 'ridesCompleted', 'targetRides', 'status', 'updatedAt']) &&
-        data.keys().hasOnly(['firstName', 'vehicle', 'ridesCompleted', 'targetRides', 'status', 'updatedAt']) &&
-        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 40 &&
-        data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
-        data.ridesCompleted is int && data.ridesCompleted >= 0 && data.ridesCompleted <= 500 &&
-        data.targetRides is int && data.targetRides == 100 &&
-        data.status in ['Active', 'Gift Unlocked', 'ID Promoted'] &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidRegistration(data) {
-      return data.keys().hasAll(['fullName', 'whatsapp', 'vehicle', 'licenseType', 'city', 'status', 'sheetSynced', 'createdAt']) &&
-        data.keys().hasOnly(['fullName', 'whatsapp', 'vehicle', 'licenseType', 'city', 'notes', 'cnicAttached', 'vehicleDocsAttached', 'licenseAttached', 'status', 'sheetSynced', 'createdAt']) &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
-        data.whatsapp is string && data.whatsapp.size() >= 7 && data.whatsapp.size() <= 24 &&
-        data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
-        data.licenseType in ['Permanent', 'Learner', 'Not Required'] &&
-        data.city is string && data.city.size() >= 2 && data.city.size() <= 40 &&
-        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300)) &&
-        (!data.keys().hasAny(['cnicAttached']) || (data.cnicAttached is string && data.cnicAttached.size() <= 120)) &&
-        (!data.keys().hasAny(['vehicleDocsAttached']) || (data.vehicleDocsAttached is string && data.vehicleDocsAttached.size() <= 120)) &&
-        (!data.keys().hasAny(['licenseAttached']) || (data.licenseAttached is string && data.licenseAttached.size() <= 120)) &&
-        data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
-        data.sheetSynced is bool &&
-        data.createdAt is timestamp;
-    }
-
-    function isValidUnblockTicket(data) {
-      return data.keys().hasAll(['name', 'phone', 'reason', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['name', 'phone', 'reason', 'details', 'status', 'createdAt']) &&
-        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
-        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 &&
-        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 60 &&
-        (!data.keys().hasAny(['details']) || (data.details is string && data.details.size() <= 400)) &&
-        data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
-        data.createdAt is timestamp;
-    }
-
-    function isValidTopupTicket(data) {
-      return data.keys().hasAll(['name', 'phone', 'office', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['name', 'phone', 'office', 'issue', 'status', 'createdAt']) &&
-        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
-        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 &&
-        data.office is string && data.office.size() >= 2 && data.office.size() <= 120 &&
-        (!data.keys().hasAny(['issue']) || (data.issue is string && data.issue.size() <= 400)) &&
-        data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
-        data.createdAt is timestamp;
-    }
-
     // Public non-PII leaderboard collection
     match /top_drivers/{driverId} {
+      function isValidTopDriver(data) {
+        return data.keys().hasAll(['name', 'city', 'vehicle', 'ridesCompleted', 'rating', 'level', 'rank']) &&
+          data.keys().hasOnly(['name', 'city', 'vehicle', 'ridesCompleted', 'rating', 'level', 'rank', 'avatarUrl', 'updatedAt']) &&
+          data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+          data.city is string && data.city.size() >= 2 && data.city.size() <= 40 &&
+          data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
+          data.ridesCompleted is int && data.ridesCompleted >= 0 && data.ridesCompleted <= 100000 &&
+          (data.rating is float || data.rating is int) && data.rating >= 1 && data.rating <= 5 &&
+          data.level in ['Legend', 'Platinum', 'Gold', 'Silver', 'Bronze'] &&
+          data.rank is int && data.rank >= 1 && data.rank <= 100 &&
+          (!data.keys().hasAny(['avatarUrl']) || (data.avatarUrl is string && data.avatarUrl.size() <= 300)) &&
+          (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp);
+      }
+
       allow get: if isValidId(driverId);
       allow list: if resource.data.rank >= 1 && resource.data.rank <= 100;
       allow create: if isAdmin() && isValidId(driverId) && isValidTopDriver(incoming()) &&
@@ -210,6 +65,98 @@ service cloud.firestore {
 
     // Portal configuration (public vs admin metadata)
     match /portal_config/{docId} {
+      function isValidPopupConfig(popups) {
+        return popups is map &&
+          popups.keys().hasAll(['enabled', 'intervalSeconds', 'durationSeconds', 'enabledTypes', 'customNames', 'customCities']) &&
+          popups.keys().hasOnly(['enabled', 'intervalSeconds', 'durationSeconds', 'enabledTypes', 'customNames', 'customCities']) &&
+          popups.enabled is bool &&
+          popups.intervalSeconds is int && popups.intervalSeconds >= 4 && popups.intervalSeconds <= 120 &&
+          popups.durationSeconds is int && popups.durationSeconds >= 3 && popups.durationSeconds <= 20 &&
+          popups.enabledTypes is list && popups.enabledTypes.size() <= 5 &&
+          (popups.enabledTypes.size() == 0 || popups.enabledTypes[0] is string) &&
+          popups.customNames is list && popups.customNames.size() >= 1 && popups.customNames.size() <= 50 &&
+          popups.customNames[0] is string &&
+          popups.customCities is list && popups.customCities.size() >= 1 && popups.customCities.size() <= 50 &&
+          popups.customCities[0] is string;
+      }
+
+      function isValidSocialPageItem(item) {
+        return item is map &&
+          item.keys().hasAll(['enabled', 'pageName', 'handle', 'url', 'tagline', 'followersText', 'highlightText']) &&
+          item.keys().hasOnly(['enabled', 'pageName', 'handle', 'url', 'tagline', 'followersText', 'highlightText']) &&
+          item.enabled is bool &&
+          item.pageName is string && item.pageName.size() >= 1 && item.pageName.size() <= 80 &&
+          item.handle is string && item.handle.size() >= 1 && item.handle.size() <= 80 &&
+          item.url is string && item.url.size() >= 1 && item.url.size() <= 400 &&
+          item.tagline is string && item.tagline.size() <= 240 &&
+          item.followersText is string && item.followersText.size() <= 80 &&
+          item.highlightText is string && item.highlightText.size() <= 80;
+      }
+
+      function isValidOfficeItem(office) {
+        return office is map &&
+          office.keys().hasAll(['id', 'name', 'area', 'address', 'landmark', 'timings', 'gps', 'phone', 'mapsUrl']) &&
+          office.keys().hasOnly(['id', 'name', 'area', 'address', 'landmark', 'timings', 'gps', 'phone', 'mapsUrl', 'customQrUrl']) &&
+          office.id is string && office.id.size() >= 1 && office.id.size() <= 60 &&
+          office.name is string && office.name.size() >= 1 && office.name.size() <= 100 &&
+          office.area is string && office.area.size() <= 100 &&
+          office.address is string && office.address.size() >= 1 && office.address.size() <= 240 &&
+          office.landmark is string && office.landmark.size() <= 140 &&
+          office.timings is string && office.timings.size() <= 100 &&
+          office.gps is string && office.gps.size() <= 60 &&
+          office.phone is string && office.phone.size() <= 30 &&
+          office.mapsUrl is string && office.mapsUrl.size() <= 400 &&
+          (!office.keys().hasAny(['customQrUrl']) || (office.customQrUrl is string && office.customQrUrl.size() <= 400));
+      }
+
+      function isValidVipSettings(vip) {
+        return vip is map &&
+          vip.keys().hasAll(['enabled', 'autoSyncSheet', 'sheetWebhookUrl']) &&
+          vip.keys().hasOnly(['enabled', 'autoSyncSheet', 'sheetWebhookUrl', 'googleSheetUrl', 'headline', 'urgencyLine', 'submitButtonText']) &&
+          vip.enabled is bool &&
+          vip.autoSyncSheet is bool &&
+          vip.sheetWebhookUrl is string && vip.sheetWebhookUrl.size() <= 800 &&
+          (vip.sheetWebhookUrl == '' || vip.sheetWebhookUrl.matches('^https://(script\\.google\\.com|docs\\.google\\.com|hooks\\.zapier\\.com|hook\\.[a-z0-9-]+\\.make\\.com)/.*')) &&
+          (!vip.keys().hasAny(['googleSheetUrl']) || (vip.googleSheetUrl is string && vip.googleSheetUrl.size() <= 600 && (vip.googleSheetUrl == '' || vip.googleSheetUrl.matches('^https://(docs|sheets)\\.google\\.com/.*')))) &&
+          (!vip.keys().hasAny(['headline']) || (vip.headline is string && vip.headline.size() <= 160)) &&
+          (!vip.keys().hasAny(['urgencyLine']) || (vip.urgencyLine is string && vip.urgencyLine.size() <= 260)) &&
+          (!vip.keys().hasAny(['submitButtonText']) || (vip.submitButtonText is string && vip.submitButtonText.size() <= 100));
+      }
+
+      function isValidPublicConfig(data) {
+        return data.keys().hasAll(['whatsappNumber', 'activityPopups', 'updatedAt']) &&
+          data.keys().hasOnly(['whatsappNumber', 'activityPopups', 'offices', 'qrConfig', 'socialPages', 'vipSettings', 'updatedAt']) &&
+          data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 &&
+          isValidPopupConfig(data.activityPopups) &&
+          (!data.keys().hasAny(['offices']) || (data.offices is list && data.offices.size() <= 20 && (data.offices.size() == 0 || isValidOfficeItem(data.offices[0])))) &&
+          (!data.keys().hasAny(['qrConfig']) || (
+            data.qrConfig is map &&
+            data.qrConfig.keys().hasAll(['enabled', 'showOnOfficeCards', 'defaultRegistrationUrl']) &&
+            data.qrConfig.keys().hasOnly(['enabled', 'showOnOfficeCards', 'defaultRegistrationUrl', 'registrationLabel']) &&
+            data.qrConfig.enabled is bool &&
+            data.qrConfig.showOnOfficeCards is bool &&
+            data.qrConfig.defaultRegistrationUrl is string && data.qrConfig.defaultRegistrationUrl.size() <= 400 &&
+            (!data.qrConfig.keys().hasAny(['registrationLabel']) || (data.qrConfig.registrationLabel is string && data.qrConfig.registrationLabel.size() <= 100))
+          )) &&
+          (!data.keys().hasAny(['socialPages']) || (
+            data.socialPages is map &&
+            data.socialPages.keys().hasAll(['tiktok', 'facebook']) &&
+            data.socialPages.keys().hasOnly(['tiktok', 'facebook']) &&
+            isValidSocialPageItem(data.socialPages.tiktok) &&
+            isValidSocialPageItem(data.socialPages.facebook)
+          )) &&
+          (!data.keys().hasAny(['vipSettings']) || isValidVipSettings(data.vipSettings)) &&
+          data.updatedAt is timestamp;
+      }
+
+      function isValidAdminMeta(data) {
+        return data.keys().hasAll(['spreadsheetId', 'updatedAt']) &&
+          data.keys().hasOnly(['spreadsheetId', 'formWebhookUrl', 'updatedAt']) &&
+          data.spreadsheetId is string && data.spreadsheetId.size() <= 120 &&
+          (!data.keys().hasAny(['formWebhookUrl']) || (data.formWebhookUrl is string && data.formWebhookUrl.size() <= 300)) &&
+          data.updatedAt is timestamp;
+      }
+
       allow get: if (docId == 'public') || (docId == 'admin_meta' && isAdmin());
       allow list: if false;
       allow create, update: if isAdmin() && isValidId(docId) && (
@@ -221,6 +168,17 @@ service cloud.firestore {
 
     // Public non-PII 100-rides challenge feed
     match /challenge_participants/{participantId} {
+      function isValidChallengeParticipant(data) {
+        return data.keys().hasAll(['firstName', 'vehicle', 'ridesCompleted', 'targetRides', 'status', 'updatedAt']) &&
+          data.keys().hasOnly(['firstName', 'vehicle', 'ridesCompleted', 'targetRides', 'status', 'updatedAt']) &&
+          data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 40 &&
+          data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
+          data.ridesCompleted is int && data.ridesCompleted >= 0 && data.ridesCompleted <= 500 &&
+          data.targetRides is int && data.targetRides == 100 &&
+          data.status in ['Active', 'Gift Unlocked', 'ID Promoted'] &&
+          data.updatedAt is timestamp;
+      }
+
       allow get: if isValidId(participantId);
       allow list: if resource.data.targetRides == 100;
       allow create: if isValidId(participantId) && isValidChallengeParticipant(incoming()) &&
@@ -234,6 +192,23 @@ service cloud.firestore {
 
     // Private PII collections: validated create, admin-only read/update/delete
     match /registrations/{regId} {
+      function isValidRegistration(data) {
+        return data.keys().hasAll(['fullName', 'whatsapp', 'vehicle', 'licenseType', 'city', 'status', 'sheetSynced', 'createdAt']) &&
+          data.keys().hasOnly(['fullName', 'whatsapp', 'vehicle', 'licenseType', 'city', 'notes', 'cnicAttached', 'vehicleDocsAttached', 'licenseAttached', 'status', 'sheetSynced', 'createdAt']) &&
+          data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+          data.whatsapp is string && data.whatsapp.size() >= 7 && data.whatsapp.size() <= 24 &&
+          data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
+          data.licenseType in ['Permanent', 'Learner', 'Not Required'] &&
+          data.city is string && data.city.size() >= 2 && data.city.size() <= 40 &&
+          (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300)) &&
+          (!data.keys().hasAny(['cnicAttached']) || (data.cnicAttached is string && data.cnicAttached.size() <= 120)) &&
+          (!data.keys().hasAny(['vehicleDocsAttached']) || (data.vehicleDocsAttached is string && data.vehicleDocsAttached.size() <= 120)) &&
+          (!data.keys().hasAny(['licenseAttached']) || (data.licenseAttached is string && data.licenseAttached.size() <= 120)) &&
+          data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
+          data.sheetSynced is bool &&
+          data.createdAt is timestamp;
+      }
+
       allow get, list: if isAdmin();
       allow create: if isValidId(regId) && isValidRegistration(incoming()) &&
         incoming().status == 'Pending Verification' &&
@@ -246,6 +221,17 @@ service cloud.firestore {
     }
 
     match /unblock_requests/{ticketId} {
+      function isValidUnblockTicket(data) {
+        return data.keys().hasAll(['name', 'phone', 'reason', 'status', 'createdAt']) &&
+          data.keys().hasOnly(['name', 'phone', 'reason', 'details', 'status', 'createdAt']) &&
+          data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+          data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 &&
+          data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 60 &&
+          (!data.keys().hasAny(['details']) || (data.details is string && data.details.size() <= 400)) &&
+          data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
+          data.createdAt is timestamp;
+      }
+
       allow get, list: if isAdmin();
       allow create: if isValidId(ticketId) && isValidUnblockTicket(incoming()) &&
         incoming().status == 'Submitted for Review' &&
@@ -257,6 +243,17 @@ service cloud.firestore {
     }
 
     match /topup_requests/{ticketId} {
+      function isValidTopupTicket(data) {
+        return data.keys().hasAll(['name', 'phone', 'office', 'status', 'createdAt']) &&
+          data.keys().hasOnly(['name', 'phone', 'office', 'issue', 'status', 'createdAt']) &&
+          data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+          data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 &&
+          data.office is string && data.office.size() >= 2 && data.office.size() <= 120 &&
+          (!data.keys().hasAny(['issue']) || (data.issue is string && data.issue.size() <= 400)) &&
+          data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
+          data.createdAt is timestamp;
+      }
+
       allow get, list: if isAdmin();
       allow create: if isValidId(ticketId) && isValidTopupTicket(incoming()) &&
         incoming().status == 'Office Visit Scheduled' &&
@@ -267,8 +264,41 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(ticketId);
     }
 
+    match /vip_bookings/{tokenId} {
+      function isValidVipBooking(data) {
+        return data.keys().hasAll(['name', 'phone', 'vehicle', 'service', 'status', 'sheetAutoSent', 'sheetSynced', 'createdAt']) &&
+          data.keys().hasOnly(['name', 'phone', 'vehicle', 'service', 'status', 'sheetAutoSent', 'sheetSynced', 'createdAt']) &&
+          data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+          data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 &&
+          data.vehicle in ['Bike', 'Rickshaw', 'Car'] &&
+          data['service'] in ['new_id', 'id_unblock', 'topup_setup'] &&
+          data.status is string && data.status.size() >= 2 && data.status.size() <= 60 &&
+          data.sheetAutoSent is bool &&
+          data.sheetSynced is bool &&
+          data.createdAt is timestamp;
+      }
+
+      allow get, list: if isAdmin();
+      allow create: if isValidId(tokenId) && isValidVipBooking(incoming()) &&
+        incoming().status == 'Booked (Pending Office Visit)' &&
+        incoming().sheetSynced == false &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(tokenId) && isValidVipBooking(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sheetSynced', 'sheetAutoSent']);
+      allow delete: if isAdmin() && isValidId(tokenId);
+    }
+
     // Trusted admin records (strictly owner or super_admin read, owner write only)
     match /admins/{userId} {
+      function isValidAdminUser(data) {
+        return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+          data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+          data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+          data.role in ['super_admin', 'staff'] &&
+          data.createdAt is timestamp;
+      }
+
       allow get: if isVerifiedUser() && (request.auth.uid == userId || isAdmin()) && isValidId(userId);
       allow list: if false;
       allow create: if isOwnerAdmin() &&
